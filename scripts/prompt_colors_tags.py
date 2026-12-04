@@ -46,10 +46,24 @@ MERGED_CATEGORIES = dict(DANBOORU_CATEGORIES)
 for number, name in E621_CATEGORIES.items():
     MERGED_CATEGORIES[number + 7] = name
 
-# how many aliases the popup shows (some tags have hundreds, the popup would be bigger than the screen),
-# and how many words one request may have (a request from outside must not make the server work for long)
+# how many aliases the popup shows (some tags have hundreds, the popup would be bigger than the screen)
 MAX_ALIASES = 15
-MAX_WORDS = 5
+
+# A word with fewer letters than this is NOT shown if it is only an alias of a tag. (Why? In a sentence, little
+# words like "a" or "is" are aliases of some tags by chance ("a" of "a_(phrase)", "is" of "rock"), and a popup for
+# them would only confuse. A short word that is a real tag is still shown, for example ":d", "4k" or "3d".)
+MIN_ALIAS_LENGTH = 3
+
+# how many words a group around the mouse can have at most (see add_group_candidates). 6 words are enough for
+# nearly all tags (98.5 percent of the tags have 5 words or less), and more would only make more look ups.
+MAX_GROUP_WORDS = 6
+
+# how many texts one request may look up at most (a request from outside must not make the server work for long)
+# (with 6 words per group there are about 23 texts at most for one word, so 40 is never reached by a real request)
+MAX_CANDIDATES = 40
+
+# the characters that are taken away from both ends of a word (see strip_punctuation)
+PUNCTUATION = ".,;:!?\"'“”‘’"
 
 # What is loaded. The tag file is read only ONCE (see load_file).
 #   loaded    True as soon as the file is read
@@ -183,29 +197,79 @@ def find_tag_end(text, position):
     return end
 
 
-# the position where the word around "position" starts (a word ends at a space), but not before "limit"
-# (the limit is the start of the tag, so the word never reaches out of its tag)
-def find_word_start(text, position, limit):
-    start = position
-    while start > limit and not is_space(text, start - 1):
-        start -= 1
-    return start
+# splits the text from position "first" to position "last" into words, at the spaces
+# gives a list of (word, position of its first character, position of its last character)
+# (the positions are needed to know WHICH word the mouse is on)
+def split_words(text, first, last):
+    words = []
+    position = first
+
+    while position <= last:
+        # skip the spaces in front of a word
+        if is_space(text, position):
+            position += 1
+            continue
+
+        # the word goes on until the next space (or the end)
+        word_start = position
+        while position <= last and not is_space(text, position):
+            position += 1
+        words.append((text[word_start:position], word_start, position - 1))
+
+    return words
 
 
-# the position of the last character of the word around "position", but not behind "limit"
-def find_word_end(text, position, limit):
-    end = position
-    while end < limit and not is_space(text, end + 1):
-        end += 1
-    return end
+# the number of the word in the list that has the text position "position", or -1 if there is none
+def find_word_index(words, position):
+    for index in range(len(words)):
+        word, first, last = words[index]
+        if first <= position <= last:
+            return index
+    return -1
+
+
+# takes punctuation away from both ends of a text: "cliffs." -> "cliffs"
+# (in a sentence a word is often followed by a . or ! or ?, but the tag does not have it.
+#  Only the ends are cleaned, so a . or ! inside of a tag stays.)
+def strip_punctuation(text):
+    return text.strip(PUNCTUATION)
+
+
+# adds a text to the list of words to look up (if it is not empty and not in the list yet)
+# The text is added as it is, and - if it has punctuation at its ends - once more without the punctuation.
+# (the text as it is comes first, because a few tags really end with punctuation, like "...?!")
+def add_candidate(candidates, text):
+    text = cut_weight(text).strip()
+
+    for version in (text, strip_punctuation(text)):
+        if version != "" and version not in candidates:
+            candidates.append(version)
+
+
+# adds the groups of 2 or more words around the word with the number "index", the longest groups first
+# (Why? In a sentence like "a girl with huge breasts" the tag is only a part of the words, here "huge breasts".
+#  The longer a group is, the more exact it is, so the longest tag that exists is the best answer.)
+def add_group_candidates(candidates, words, index):
+    longest = min(MAX_GROUP_WORDS, len(words))
+
+    for size in range(longest, 1, -1):
+        # the first word of a group can be at the mouse word, or before it, up to size - 1 words before it
+        # (and the group must not go behind the last word)
+        earliest = max(0, index - size + 1)
+        latest = min(index, len(words) - size)
+
+        for first in range(earliest, latest + 1):
+            group = " ".join(word for word, _, _ in words[first : first + size])
+            add_candidate(candidates, group)
 
 
 # the words to look up for the text position "position", the best first:
 #   1. the whole tag between two tag ends (without a weight like :1.2), for example "long hair"
-#   2. only the one word under the mouse, for example "long"
+#   2. groups of words around the mouse, the longest first, for example "sling bikini kneeling", "sling bikini"
+#   3. only the one word under the mouse, for example "long" (and the same without punctuation)
 # gives an empty list if the position is not on a letter (outside of the text, a tag end or a space)
-# (Why two words? Many tags have spaces, so the whole tag is tried first. But a user can also write
-#  tags without commas, like "1girl solo", and then only the single word is a tag.)
+# (Why so many? Many tags have spaces, but a user can also write a sentence or tags without commas.
+#  Then the tag is only a part of the words between two commas, and the groups find it.)
 def get_candidates(text, position):
     # no popup when the mouse is not on a letter, a popup for a comma or a space would be confusing
     if position < 0 or position >= len(text):
@@ -215,18 +279,21 @@ def get_candidates(text, position):
 
     tag_start = find_tag_start(text, position)
     tag_end = find_tag_end(text, position)
-    tag = cut_weight(text[tag_start : tag_end + 1]).strip()
 
-    word_start = find_word_start(text, position, tag_start)
-    word_end = find_word_end(text, position, tag_end)
-    word = cut_weight(text[word_start : word_end + 1])
-
-    # the tag first, then the word (if it is not the same, so the same word is not looked up twice)
     candidates = []
-    if tag != "":
-        candidates.append(tag)
-    if word != "" and word != tag:
-        candidates.append(word)
+
+    # 1. the whole tag
+    add_candidate(candidates, text[tag_start : tag_end + 1])
+
+    # 2. the groups of words around the mouse
+    words = split_words(text, tag_start, tag_end)
+    index = find_word_index(words, position)
+    if index == -1:
+        return candidates
+    add_group_candidates(candidates, words, index)
+
+    # 3. the one word under the mouse
+    add_candidate(candidates, words[index][0])
     return candidates
 
 
@@ -366,6 +433,10 @@ def find_word(word):
     if tag is None:
         return None
 
+    # a very short word that is only an alias is ignored (see MIN_ALIAS_LENGTH)
+    if via_alias and len(key) < MIN_ALIAS_LENGTH:
+        return None
+
     category, posts, alias_list = state["tags"][tag]
     return {
         "found": True,
@@ -383,7 +454,7 @@ def find_word(word):
 # (gives None if no word is found)
 # (the order matters: the whole tag "long hair" is better than the single word "long")
 def find_first(words):
-    for word in words[:MAX_WORDS]:
+    for word in words[:MAX_CANDIDATES]:
         answer = find_word(word)
         if answer is not None:
             return answer
