@@ -1,3 +1,25 @@
+/* Prompt fields: the scrollbar on the right is always visible, even when the text is short.
+   (The colored backdrop uses clientWidth, so it automatically leaves room for the scrollbar.) */
+textarea.pc-field {
+    overflow-y: scroll !important;
+
+    /* Gradio gives the field the class "scroll-hide" (scrollbar-width: none), this brings the scrollbar back */
+    scrollbar-width: auto !important;
+    -ms-overflow-style: auto !important;
+}
+
+/* a slim scrollbar in the style of the page */
+textarea.pc-field::-webkit-scrollbar {
+    width: 10px;
+}
+textarea.pc-field::-webkit-scrollbar-track {
+    background: transparent;
+}
+textarea.pc-field::-webkit-scrollbar-thumb {
+    background: var(--neutral-500, #888);
+    border-radius: 5px;
+}
+
 /* Layout of the settings page "Prompt Colors": several narrow fields side by side */
 
 /* the page is a grid, each field is at least 260px wide */
@@ -13,18 +35,50 @@
     display: contents !important;
 }
 
-/* order: first the keyword list, right of it the keyword color, then all other colors */
-#setting_prompt_colors_keywords {
-    order: -2;
-    /* as wide as the whole row (from the first to the last column) */
-    grid-column: 1 / -1;
-}
+/* row 1: only two fields side by side: the keyword color in the first column, and right of it the keyword
+   list, which goes on to the end of the row. All other fields start in row 2. */
 #setting_prompt_colors_keyword {
+    order: -2;
+    grid-column: 1;
+}
+#setting_prompt_colors_keywords {
     order: -1;
+    /* from the second column to the last one (the last line number is -1) */
+    grid-column: 2 / -1;
 }
 
-/* the last row, from left to right: the chunk line color field starts a new row
-   (first column), then the chunk size field, then the response delay (timer) field */
+/* the pipe color field starts a new row (first column). It keeps its place in the order of the colors,
+   so the fields after it follow it in the same row. */
+#setting_prompt_colors_pipe {
+    grid-column: 1;
+}
+
+/* the weight color field is alone in its row: it starts a new row (first column), and the wildcard color field
+   behind it starts the next row (first column), so nothing else can be placed next to the weight field */
+#setting_prompt_colors_weight {
+    grid-column: 1;
+}
+#setting_prompt_colors_wildcard {
+    grid-column: 1;
+}
+
+/* the bracket pair highlight color field starts a new row (first column), and the bracket unbalanced color
+   field follows it in the same row. The pair field has the normal order 0, it is the last one of the colors.
+   The unbalanced field has the order 1, so it comes behind it (without this it would come before it, because
+   it is earlier in the page). Both with the same order 1 are the unbalanced field and the chunk line color
+   field: the unbalanced field is earlier in the page, so it stays in front of it. */
+#setting_prompt_colors_pair_highlight_color {
+    grid-column: 1;
+}
+#setting_prompt_colors_error {
+    order: 1;
+}
+
+/* the last rows (behind all colors), from left to right:
+   first:  the chunk line color field starts a new row (first column), then the chunk size field
+   second: the popup delay field starts a new row (first column), the hint about TagComplete is right of it
+   third:  the color response delay (timer) field, alone in its row
+   last:   the general hint text */
 #setting_prompt_colors_chunk_line_color {
     order: 1;
     grid-column: 1;
@@ -32,24 +86,89 @@
 #setting_prompt_colors_chunk_size {
     order: 2;
 }
-#setting_prompt_colors_timer {
-    order: 3;
-}
-
-/* the hint text is the last line, as wide as the whole row */
-#setting_prompt_colors_color_hint {
+#setting_prompt_colors_tag_delay {
     order: 4;
-    grid-column: 1 / -1;
+    grid-column: 1;    /* a definite column makes the field start a new row */
+}
 
-    /* no frame and no box around the text, the text is bold */
+/* the hint texts: no frame and no box around the text, the text is bold */
+#setting_prompt_colors_color_hint,
+#setting_prompt_colors_tagcomplete_hint,
+#setting_prompt_colors_wildcard_hint {
     border: none !important;
     box-shadow: none !important;
     background: transparent !important;
     font-weight: bold;
 }
-#setting_prompt_colors_color_hint * {
+#setting_prompt_colors_color_hint *,
+#setting_prompt_colors_tagcomplete_hint *,
+#setting_prompt_colors_wildcard_hint * {
     border: none !important;
     box-shadow: none !important;
     background: transparent !important;
     font-weight: bold;
+}
+
+/* the wildcard hint is in the next cell right of the wildcard color field (it is added right behind it in
+   prompt_colors_settings.py), at the bottom of the row, like the TagComplete hint.
+   It is then moved 12px further down (position relative: only the picture moves, the row keeps its height),
+   so that its text is in line with the text of the field on the left. A bigger number moves it further down. */
+#setting_prompt_colors_wildcard_hint {
+    align-self: end;
+    position: relative;
+    top: 12px;
+}
+
+/* the TagComplete hint is in the next cell right of the popup delay field,
+   at the bottom of the row, so that its text is in line with the text of the field.
+   It is then moved 12px further down (position relative: only the picture moves, the row keeps its height),
+   the same as the wildcard hint above. */
+#setting_prompt_colors_tagcomplete_hint {
+    order: 5;
+    align-self: end;
+    position: relative;
+    top: 12px;
+}
+
+/* the response delay (timer) field is alone in its row: it starts a new row (first column), and the general
+   hint text behind it is as wide as the whole row, so nothing else can be placed next to the field */
+#setting_prompt_colors_timer {
+    order: 6;
+    grid-column: 1;
+}
+
+/* the general hint text is the very last line, as wide as the whole row */
+#setting_prompt_colors_color_hint {
+    order: 7;
+    grid-column: 1 / -1;
+}
+
+/* the popup with the tag info (hover over a word in a prompt field) */
+.pc-tip {
+    display: none;
+    position: fixed;
+    z-index: 100000;
+    max-width: 420px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color-primary, #555);
+    background: var(--background-fill-secondary, #222);
+    color: var(--body-text-color, #eee);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+    font-size: 13px;
+    line-height: 1.4;
+    pointer-events: none;    /* the mouse never hits the popup, so it cannot flicker */
+}
+.pc-tip-tag {
+    font-weight: bold;
+}
+.pc-tip-alias {
+    opacity: 0.7;
+    overflow-wrap: anywhere;
+}
+.pc-tip-source {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    opacity: 0.7;
 }

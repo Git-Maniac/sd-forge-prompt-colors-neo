@@ -6,7 +6,7 @@
 
 **sd-forge-prompt-colors-neo** is a seamless extension for [sd-webui-forge-neo](https://github.com/Haoming02/sd-webui-forge-classic)
 
-Prettier prompts with colorful tags. Brackets, keywords, weights, wildcards, comments and more are colored in the prompt boxes (txt2img, img2img and the hires prompts, positive and negative). All colors can be changed in the settings.
+Prettier prompts with colorful tags. Brackets, keywords, weights, wildcards, comments and more are colored in the prompt boxes (txt2img, img2img and the hires prompts, positive and negative). All colors can be changed in the settings. When the mouse rests on a word, a popup shows the tag info (source, category, number of posts, aliases) from the tag file of TagComplete.
 
 It supports:
 
@@ -57,7 +57,29 @@ When the cursor is directly before or after a bracket `{}` `[]` `()` `<>`, this 
 
 ### Blocks of 75 tokens
 
-A horizontal line is shown over the text line where a new block of 75 tokens starts (the size of a CLIP block). The tokens are counted by the server, see `scripts/prompt_colors_chunks.py`, with the tokenizer of the loaded model. The block size can be changed in "Tokens per chunk block" (0 = off). "Chunk block line color" empty or invalid = off.
+A horizontal line is shown over the text line where a new block of 75 tokens starts (the size of a CLIP block). The tokens are counted by the server, see `scripts/prompt_colors_chunks.py`, with the tokenizer of the loaded model. The block size can be changed in "Chunk block token count" (0=off). "Chunk block line color" empty or invalid = off.
+
+### Tag word popup
+
+When the mouse rests on a word in a prompt box, a small popup shows what the tag file says about it:
+
+- the **source** in the first line: `danbooru`, `e621` or `derpibooru`
+- the **tag** (with `_`), for example `long_hair`
+- the **category** and the **number of posts**, for example `general  ·  6,657,377 posts`
+- a hint if the word is an **alias** of the shown tag (for example `boobs` is an alias of `breasts`)
+- the first aliases of the tag
+
+How it works:
+
+- The extension **sd-webui-tagcomplete-neo** is needed. The popup uses the tag file that is chosen there ("Tag filename"), no other file is read. The file is read **once**, at the first look up after the start of the WebUI. A changed choice in TagComplete is used after the WebUI is restarted.
+- If TagComplete is not installed, or no valid tag file is chosen ("None", or the file does not exist), the popup is switched off until the WebUI is restarted. A message in the console tells why. The settings are not changed.
+- The word is found like this: first the whole tag between two commas or brackets (`long hair`), then only the one word under the mouse (`long`). A weight like `:1.2` is ignored, and `_` and spaces are the same. A bracket with a backslash in front of it (`name \(series\)`) is part of the tag.
+- The **source** comes only from the chosen file: in a merged file (`danbooru_e621_merged...`) from the category number (up to 5 is danbooru, 6 and more is e621, the same as TagComplete does it), in other files from the name of the file. The category names fit to the numbers of the file (a merged file uses the danbooru numbers 0-5 and the e621 numbers + 7).
+- The search is done by the server (`scripts/prompt_colors_tags.py`, API `POST /prompt_colors/tag`). The browser only sends the text and the position of the mouse and shows the lines it gets back.
+
+The setting is in **Settings -> Extensions -> Prompt Colors**:
+
+- **Tag word popup delay in ms**: how long the mouse must rest on a word before the popup appears. Default 500. `0` shows it at once. `-1`, an empty field or a text switches the popup off.
 
 ### Autocomplete order after `<`
 
@@ -66,4 +88,7 @@ If the extension TagComplete is installed: after typing `<` all LoRA entries are
 ### Other settings
 
 - **Keywords**: the words that get the keyword color, separated by commas.
-- **Response delay in ms**: how often the prompt boxes are checked for text that a program changed (paste, autocomplete). 0 = off, default 300. Typing is always shown immediately.
+- **Color response delay in ms**: how often the prompt boxes are checked for text that a program changed (paste, autocomplete). -1=off, default 500. Typing is always shown immediately.
+- **Tag word popup delay in ms**: see "Tag word popup" above.
+
+All settings of this extension are read **once**, when the page is loaded. A changed value is used after the page is loaded again (F5), "Apply settings" alone is not enough.

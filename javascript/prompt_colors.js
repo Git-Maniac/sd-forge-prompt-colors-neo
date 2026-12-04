@@ -19,6 +19,8 @@
 //   bracket pair      when the cursor is directly before or after a bracket, this bracket and its
 //                     partner get a frame (the color is in the settings, an empty or invalid color = off)
 //   __name__          wildcards (from the first __ to the next __)
+//   hover popup       when the mouse rests on a word, a popup shows its tag, category, posts and aliases
+//                     from the tag file chosen in TagComplete (see scripts/prompt_colors_tags.py)
 //   # ... and // ...  comment until the end of the line
 //   /* ... */         comment (can be over several lines)
 //
@@ -102,12 +104,59 @@
         return document;
     }
 
+    // ALL settings of this extension are read only ONCE: the first time the WebUI has loaded them.
+    // This copy is used from then on. A changed setting is used after the page is loaded again (F5).
+    let settings = null;    // null = not read yet
+
+    // gives the copy of the settings, or null if the WebUI has not loaded them yet
+    function getSettings() {
+        if (settings !== null) {
+            return settings;    // read already
+        }
+        if (typeof opts === "undefined" || !("prompt_colors_error" in opts)) {
+            return null;    // the WebUI has not loaded the settings yet
+        }
+
+        settings = {};
+        for (const key in opts) {
+            if (!key.startsWith("prompt_colors_")) {
+                continue;
+            }
+            settings[key] = opts[key];
+        }
+        return settings;
+    }
+
+    // the value of one setting, for example getSetting("timer") is the setting prompt_colors_timer
+    // (undefined if the settings are not loaded yet)
+    function getSetting(name) {
+        const all = getSettings();
+        if (all === null) {
+            return undefined;
+        }
+        return all["prompt_colors_" + name];
+    }
+
+    // a setting that is a number of 0 or more, or -1 = off
+    // empty, not a number and negative values are off too
+    function getNumberOrOff(name) {
+        const raw = getSetting(name);
+        if (raw === undefined || raw === null || String(raw).trim() === "") {
+            return -1;    // not loaded, or an empty field (Number("") would give 0, so it is checked first)
+        }
+        const value = Number(raw);
+        if (!(value >= 0)) {
+            return -1;    // not a number, or negative
+        }
+        return value;
+    }
+
     // the text of the keywords setting, for example "BREAK, AND, ADDCOMM"
     function getKeywordSetting() {
-        if (typeof opts === "undefined") {
+        if (getSettings() === null) {
             return "";    // the settings are not loaded yet
         }
-        return String(opts.prompt_colors_keywords || "");
+        return String(getSetting("keywords") || "");
     }
 
     // the keywords as a list, for example ["BREAK", "AND", "ADDCOMM"]
@@ -127,11 +176,11 @@
     // how many tokens one block has, from the settings (default 75)
     // gives 0 if the lines are switched off (field is 0, empty, or not a number)
     function getChunkSize() {
-        if (typeof opts === "undefined") {
+        if (getSettings() === null) {
             return 75;
         }
 
-        const size = Math.floor(Number(opts.prompt_colors_chunk_size));
+        const size = Math.floor(Number(getSetting("chunk_size")));
         if (!(size >= 1)) {
             return 0;    // not a number, empty, or less than 1 = off
         }
@@ -151,11 +200,11 @@
     // the color of the line at the start of every block of 75 tokens
     // gives "" (= no line) if the blocks are switched off (size 0) or the color is not valid
     function getChunkLineColor() {
-        if (typeof opts === "undefined" || getChunkSize() === 0) {
+        if (getSettings() === null || getChunkSize() === 0) {
             return "";
         }
 
-        const value = String(opts.prompt_colors_chunk_line_color || "").trim();
+        const value = String(getSetting("chunk_line_color") || "").trim();
         if (value === "" || !CSS.supports("color", value)) {
             return "";
         }
@@ -165,11 +214,11 @@
     // the color of the bracket pair at the cursor, from the settings
     // gives "" (= no highlight) if the color is empty or not valid
     function getPairColor() {
-        if (typeof opts === "undefined") {
+        if (getSettings() === null) {
             return "";    // the settings are not loaded yet
         }
 
-        const value = String(opts.prompt_colors_pair_highlight_color || "").trim();
+        const value = String(getSetting("pair_highlight_color") || "").trim();
         if (value === "" || !CSS.supports("color", value)) {
             return "";
         }
@@ -273,10 +322,13 @@
     // the colors are written as css into a <style> element, one line per color, for example:
     //     .pc-curly { color: #ffd700; }
     // Later every colored character gets the class "pc-curly" (see part 5).
+    let colorsApplied = false;    // the colors are written only once (see getSettings)
+
     function applyColors() {
-        if (typeof opts === "undefined") {
-            return;    // the settings are not loaded yet
+        if (getSettings() === null || colorsApplied) {
+            return;    // the settings are not loaded yet, or the colors are written already
         }
+        colorsApplied = true;
 
         // css for the field and the backdrop behind it
         let css = `
@@ -288,7 +340,7 @@
         // one css line per color
         // (no bold: bold letters are wider, then the text would no longer fit the field)
         for (const name of COLOR_NAMES) {
-            const value = String(opts["prompt_colors_" + name] || "").trim();
+            const value = String(getSetting(name) || "").trim();
 
             // empty or not a valid color: no css line, so these characters are not colored
             if (value === "" || !CSS.supports("color", value)) {
@@ -300,7 +352,7 @@
 
         // extra spaces (see findMarkedSpaces): the background has the color of "bracket unbalanced"
         // (if that color is empty or not valid, the spaces are not marked)
-        const errorColor = String(opts.prompt_colors_error || "").trim();
+        const errorColor = String(getSetting("error") || "").trim();
         if (errorColor !== "" && CSS.supports("color", errorColor)) {
             css += `.pc-trailing { background: ${errorColor}; }
 `;
@@ -971,6 +1023,9 @@
         resizeObserver.observe(textarea);
         resizeObserver.observe(parent);
 
+        // the popup with the tag info when the mouse rests on a word
+        attachHover(field);
+
         // first time: place the backdrop and show the text
         updateLook(field);
         updateText(field);
@@ -982,24 +1037,20 @@
     // ===============================================================
 
     // the time between two checks, in milliseconds, from the settings
-    // 0 means: the timer is off (also if the setting is empty or not a number)
+    // -1 means: the timer is off (the setting is empty, not a number or negative)
+    // 0 is possible too (it means as fast as allowed, see below)
     function getTimerMs() {
-        if (typeof opts === "undefined") {
-            return 0;    // the settings are not loaded yet
+        const ms = getNumberOrOff("timer");
+        if (ms < 0) {
+            return -1;
         }
-
-        const ms = Number(opts.prompt_colors_timer);
-        if (!(ms > 0)) {
-            return 0;    // not a number, or 0 or less
-        }
-
         return Math.max(ms, 50);    // faster than every 50 ms makes no sense
     }
 
     // The timer checks all fields. It is only for text that a program changed without
     // an "input" event (paste, autocomplete). It only compares texts, which is fast.
     function checkFields() {
-        if (getTimerMs() > 0) {
+        if (getTimerMs() >= 0) {
             for (const field of fields) {
                 const textChanged = field.textarea.value !== field.lastText;
                 const keywordsChanged = getKeywordSetting() !== field.lastKeywords;
@@ -1012,9 +1063,13 @@
         }
 
         // check again later
-        // (when the timer is off we only look every second if the setting was changed)
+        // (as long as the settings are not loaded yet we look every second; when they are loaded and
+        //  the timer is off, the settings are never read again, so the timer stops for good)
         let wait = getTimerMs();
-        if (wait === 0) {
+        if (wait < 0) {
+            if (getSettings() !== null) {
+                return;
+            }
             wait = 1000;
         }
         setTimeout(checkFields, wait);
@@ -1070,6 +1125,373 @@
             // not a color: the field looks normal
             field.style.backgroundColor = "";
             field.style.color = "";
+        }
+    }
+
+
+    // ===============================================================
+    // 8c. Hover popup: tag info from the TagComplete tag file
+    // ===============================================================
+    // When the mouse rests on a word in a prompt field, the server (scripts/prompt_colors_tags.py)
+    // looks it up in the tag file that is chosen in the TagComplete settings. If it is found,
+    // a small popup shows the source, the tag, the category, the number of posts and the aliases.
+    //
+    // WHY IS THERE JAVASCRIPT AT ALL?
+    //   Only the browser knows where the mouse is, which character is under it, and it is the only one
+    //   that can show a popup. Everything else (finding the word, the tag file, the text of the popup)
+    //   is done in Python, because it is simpler there.
+
+    // set to true when the server says that there is no tag file (then the popup is off until the page is loaded again)
+    // (so the browser does not send a request for every hover when the answer is always "off")
+    let tipOff = false;
+
+    // the popup (one for the whole page, it is created the first time)
+    // (one element is enough, because only one popup is shown at a time)
+    let tipElement = null;
+
+    // counts the hover requests, so an old answer can be ignored when the mouse moved on
+    // (the server needs some time to answer. If the mouse is on another word by then, the old answer
+    //  would show the popup of the wrong word.)
+    let tipRequestId = 0;
+
+
+    // ---------------------------------------------------------------
+    // the delay
+    // ---------------------------------------------------------------
+
+    // how long the mouse must rest on a word before the popup appears, in milliseconds
+    // (from the setting "Tag word popup delay", which is in milliseconds too, so it is used as it is)
+    // -1 means the popup is off (the field is empty, not a number or negative); 0 shows it at once
+    // (without a delay a popup would flash up on every word while the mouse only moves over the field)
+    function getHoverDelayMs() {
+        if (tipOff) {
+            return -1;    // the server has no tag file: the popup stays off
+        }
+
+        return getNumberOrOff("tag_delay");
+    }
+
+
+    // ---------------------------------------------------------------
+    // find the text position under the mouse
+    // ---------------------------------------------------------------
+    // The backdrop has the same text and layout as the field. The browser can tell us the character at a
+    // point only for an element that the mouse can hit, so for a moment the backdrop is hit-able.
+    // (WHY the backdrop? The real field is a textarea. A textarea has no way to ask which character is
+    //  at a point. The backdrop is made of normal elements, so the browser can answer there.)
+
+    // asks the browser for the text piece and the place in it at the point (x, y)
+    // gives {node, offset} or null
+    // (the two functions do the same, but the first one is the standard and the second one is the older
+    //  name that Chrome still uses, so both are tried)
+    function getCaretAtPoint(x, y) {
+        if (document.caretPositionFromPoint) {
+            const caret = document.caretPositionFromPoint(x, y);
+            if (!caret) {
+                return null;
+            }
+            return { node: caret.offsetNode, offset: caret.offset };
+        }
+
+        if (document.caretRangeFromPoint) {
+            const range = document.caretRangeFromPoint(x, y);
+            if (!range) {
+                return null;
+            }
+            return { node: range.startContainer, offset: range.startOffset };
+        }
+
+        return null;
+    }
+
+    // the length of all text pieces of the backdrop in front of "node"
+    // (the backdrop is cut into many pieces (one for every color), but Python needs the position in
+    //  the WHOLE text, so the lengths of all pieces in front are added up)
+    function getLengthBefore(backdrop, node) {
+        let length = 0;
+        const walker = document.createTreeWalker(backdrop, NodeFilter.SHOW_TEXT);
+
+        while (walker.nextNode()) {
+            if (walker.currentNode === node) {
+                return length;
+            }
+            length += walker.currentNode.textContent.length;
+        }
+        return length;
+    }
+
+    // finds the text piece of the backdrop that holds the character at "position" of the text
+    // gives {node, offset} or null
+    // (this is the opposite of getLengthBefore: from a position in the whole text back to one piece)
+    function locateChar(backdrop, position) {
+        if (position < 0) {
+            return null;
+        }
+
+        let rest = position;
+        const walker = document.createTreeWalker(backdrop, NodeFilter.SHOW_TEXT);
+
+        while (walker.nextNode()) {
+            const length = walker.currentNode.textContent.length;
+            if (rest < length) {
+                return { node: walker.currentNode, offset: rest };
+            }
+            rest -= length;
+        }
+        return null;
+    }
+
+    // is the mouse at (x, y) really on the character at "position"?
+    // (WHY? The browser answers with the nearest place for a cursor, also when the mouse is far away,
+    //  for example behind the end of a line. Without this check the popup would show for empty space.)
+    function isMouseOnChar(backdrop, position, x, y) {
+        const found = locateChar(backdrop, position);
+        if (found === null) {
+            return false;
+        }
+
+        // a range around the one character gives us the rectangle that the character takes on the screen
+        const range = document.createRange();
+        range.setStart(found.node, found.offset);
+        range.setEnd(found.node, found.offset + 1);
+
+        // a character can have more than one rectangle (for example at a line break)
+        for (const rect of range.getClientRects()) {
+            const insideX = x >= rect.left && x <= rect.right;
+            const insideY = y >= rect.top && y <= rect.bottom;
+            if (insideX && insideY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // asks the browser for the caret at the point, with the backdrop hit-able for this one call
+    // (normally the backdrop has "pointer-events: none", so that the mouse goes through to the field
+    //  and typing and clicking work as usual. The two lines are changed back right after the question,
+    //  and the browser does not draw anything in between, so the user does not notice it.)
+    function getCaretOfBackdrop(field, x, y) {
+        field.backdrop.style.pointerEvents = "auto";
+        field.textarea.style.pointerEvents = "none";
+
+        const caret = getCaretAtPoint(x, y);
+
+        field.backdrop.style.pointerEvents = "";
+        field.textarea.style.pointerEvents = "";
+        return caret;
+    }
+
+    // the position in the text under the mouse, or -1 if the mouse is not on a character
+    function getTextPositionAt(field, x, y) {
+        const caret = getCaretOfBackdrop(field, x, y);
+        if (caret === null) {
+            return -1;
+        }
+
+        // only text of the backdrop counts (the answer can also be some other element of the page)
+        if (caret.node.nodeType !== Node.TEXT_NODE || !field.backdrop.contains(caret.node)) {
+            return -1;
+        }
+
+        // the position in the whole text = the length of all text pieces before this one + the offset in it
+        const position = getLengthBefore(field.backdrop, caret.node) + caret.offset;
+
+        // the browser gives the nearest caret place, so check that the mouse is really on this character
+        // (the caret can be before or behind the character, so both are tried)
+        if (isMouseOnChar(field.backdrop, position, x, y)) {
+            return position;
+        }
+        if (isMouseOnChar(field.backdrop, position - 1, x, y)) {
+            return position - 1;
+        }
+        return -1;
+    }
+
+
+    // ---------------------------------------------------------------
+    // the popup
+    // ---------------------------------------------------------------
+
+    // adds one line to the popup
+    // (textContent and not innerHTML: the text comes from a tag file, and if a tag contained < or &
+    //  the browser would take it as html code and show something wrong, or even run it)
+    function addTipLine(className, text) {
+        const line = document.createElement("div");
+        line.className = className;
+        line.textContent = text;
+        tipElement.appendChild(line);
+    }
+
+    // creates the popup element (only the first time)
+    // (it is created when it is needed, so a user who never hovers a word has nothing extra in the page)
+    function createTip() {
+        if (tipElement !== null) {
+            return;
+        }
+        tipElement = document.createElement("div");
+        tipElement.className = "pc-tip";
+        document.body.appendChild(tipElement);
+    }
+
+    // writes the lines of the answer into the popup (every line is [css class, text])
+    // (the lines come ready from the server, so there are no rules about the text here)
+    function fillTip(lines) {
+        tipElement.textContent = "";    // remove the old content
+
+        for (const line of lines) {
+            addTipLine(line[0], line[1]);
+        }
+    }
+
+    // puts the popup near the mouse, so that it stays inside of the window
+    // (a popup that is cut off at the edge of the window cannot be read)
+    function placeTip(x, y) {
+        const width = tipElement.offsetWidth;
+        const height = tipElement.offsetHeight;
+        let left = x + 14;    // a little right and below of the mouse, so the mouse does not hide the text
+        let top = y + 18;
+
+        if (left + width > window.innerWidth - 8) {
+            left = Math.max(8, window.innerWidth - width - 8);
+        }
+        if (top + height > window.innerHeight - 8) {
+            top = Math.max(8, y - height - 10);    // not enough room below: show it above the mouse
+        }
+
+        tipElement.style.left = left + "px";
+        tipElement.style.top = top + "px";
+    }
+
+    // fills the popup with the lines of the answer and shows it near the mouse
+    function showTip(lines, x, y) {
+        createTip();
+        fillTip(lines);
+
+        // it must be shown first: a hidden element has no size, and the size is needed to place it
+        tipElement.style.display = "block";
+        placeTip(x, y);
+    }
+
+    // hides the popup (and forgets the request that is still running)
+    // (the request is forgotten by counting up the number, so its answer is seen as old, see lookUpHover)
+    function hideTip() {
+        tipRequestId++;
+        if (tipElement !== null) {
+            tipElement.style.display = "none";
+        }
+    }
+
+
+    // ---------------------------------------------------------------
+    // ask the server
+    // ---------------------------------------------------------------
+
+    // asks the server about the character at "position" of the text
+    // gives the answer, or null if the server did not answer
+    // (the server finds the word at the position and looks it up, see scripts/prompt_colors_tags.py)
+    async function askServer(text, position) {
+        // the whole text is sent, because the server needs it to find the start and the end of the tag
+        try {
+            const response = await fetch("/prompt_colors/tag", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: text, position: position }),
+            });
+            return await response.json();
+        } catch (error) {
+            // a missing answer must never disturb the user while writing a prompt: just no popup
+            return null;
+        }
+    }
+
+    // the mouse rested at (x, y): look up the word there and show the popup
+    async function lookUpHover(field, x, y) {
+        const position = getTextPositionAt(field, x, y);
+        if (position < 0) {
+            return;    // the mouse is not on a character: nothing to ask
+        }
+
+        // every request gets a number. hideTip() counts the number up, so after that the number of an
+        // old request is not the current one any more
+        const requestId = ++tipRequestId;
+        const answer = await askServer(field.textarea.value, position);
+
+        // the mouse moved on while we waited: this answer is old
+        if (requestId !== tipRequestId) {
+            return;
+        }
+        if (answer === null) {
+            return;
+        }
+
+        // the server has no tag file: no more questions
+        if (answer.off) {
+            tipOff = true;
+            return;
+        }
+
+        if (!answer.found) {
+            return;
+        }
+        showTip(answer.lines, x, y);
+    }
+
+
+    // ---------------------------------------------------------------
+    // the mouse events
+    // ---------------------------------------------------------------
+    // Every field remembers where the mouse was last (field.hoverX, field.hoverY)
+    // and its timer (field.hoverTimer).
+    // (they are stored at the field and not in variables of this file, because there are six prompt
+    //  fields and each one needs its own mouse position and timer)
+
+    // the mouse moves over a prompt field
+    function onHoverMove(field, event) {
+        // the popup is off (delay -1, empty or invalid in the settings)
+        const delay = getHoverDelayMs();
+        if (delay < 0) {
+            return;
+        }
+
+        // a small move (less than 4 px) is the same place: the popup stays
+        // (a hand is never completely still, so without this the popup would go away at every tremble)
+        const movedX = Math.abs(event.clientX - field.hoverX);
+        const movedY = Math.abs(event.clientY - field.hoverY);
+        if (movedX < 4 && movedY < 4) {
+            return;
+        }
+        field.hoverX = event.clientX;
+        field.hoverY = event.clientY;
+
+        // the mouse moved: the old popup is wrong now, and the waiting time starts again
+        hideTip();
+        clearTimeout(field.hoverTimer);
+        field.hoverTimer = setTimeout(function () {
+            lookUpHover(field, field.hoverX, field.hoverY);
+        }, delay);
+    }
+
+    // the popup goes away: the mouse left, a key was pressed, the field was scrolled or clicked
+    // (in all these cases the popup would be on the wrong place or in the way)
+    function onHoverStop(field) {
+        clearTimeout(field.hoverTimer);
+        hideTip();
+    }
+
+    // adds the hover events to one prompt field
+    function attachHover(field) {
+        field.hoverX = 0;
+        field.hoverY = 0;
+        field.hoverTimer = null;
+
+        field.textarea.addEventListener("mousemove", function (event) {
+            onHoverMove(field, event);
+        });
+
+        for (const eventName of ["mouseleave", "keydown", "wheel", "scroll", "mousedown"]) {
+            field.textarea.addEventListener(eventName, function () {
+                onHoverStop(field);
+            });
         }
     }
 
@@ -1139,7 +1561,8 @@
     // 1. write the colors into the page
     applyColors();
 
-    // 2. write them again when the settings are loaded or changed ("Apply settings")
+    // 2. the settings may be loaded a little later: write the colors as soon as they are there
+    //    (applyColors does it only once)
     onOptionsChanged(applyColors);
 
     // 3. look for the prompt fields now and after every change of the page
