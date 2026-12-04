@@ -102,7 +102,7 @@ def on_ui_settings():
     add_hint("prompt_colors_tagcomplete_hint", "Tag word popup needs extension 'sd-webui-tagcomplete-neo'", section)
 
     # last line: the general hint text
-    add_hint("prompt_colors_color_hint", "An empty, invalid or negative value disables that function", section)
+    add_hint("prompt_colors_color_hint", "In general an empty, invalid or negative value disables that function", section)
 
 
 script_callbacks.on_ui_settings(on_ui_settings)
