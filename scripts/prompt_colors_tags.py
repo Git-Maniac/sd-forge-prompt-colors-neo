@@ -21,6 +21,7 @@ import csv
 import os
 import re
 import threading
+from urllib.parse import quote
 
 from fastapi import Body
 
@@ -62,6 +63,13 @@ MERGED_FIRST_E621 = 6
 MERGED_CATEGORIES = dict(DANBOORU_CATEGORIES)
 for number, name in E621_CATEGORIES.items():
     MERGED_CATEGORIES[number + 7] = name
+
+# the search pages of the sites, the tag is added at the end (used by the double click, see make_url)
+SEARCH_PAGES = {
+    "danbooru": "https://danbooru.donmai.us/wiki_pages/",
+    "e621": "https://e621.net/wiki_pages/",
+    "derpibooru": "https://derpibooru.org/search?q=",
+}
 
 # how many aliases the popup shows (some tags have hundreds, the popup would be bigger than the screen)
 MAX_ALIASES = 15
@@ -110,6 +118,14 @@ def normalize(word):
     return "_".join(word.split())    # every row of spaces becomes one _
 
 
+# is this a derpibooru file (the name has "derpibooru" in it, like *derpibooru*.csv)?
+# (the same rule as for danbooru and e621: the name only has to contain the site name)
+# (only then the derpibooru names, the source "derpibooru" and the web search are used,
+#  a file of another site must never get them)
+def is_derpibooru(file_name):
+    return "derpibooru" in file_name.lower()
+
+
 # is this a file with the tags of danbooru AND e621 together?
 # (these files need their own category names and a different way to find the source, see below)
 def is_merged(file_name):
@@ -142,7 +158,7 @@ def pick_names(file_name):
         return DANBOORU_CATEGORIES
     if "e621" in name:
         return E621_CATEGORIES
-    if "derpibooru" in name:
+    if is_derpibooru(name):
         return DERPIBOORU_CATEGORIES
     if is_dictionary(name):
         return DICTIONARY_CATEGORIES
@@ -161,9 +177,12 @@ def find_source(category):
             return "e621"
         return "danbooru"
 
-    for site in ("danbooru", "e621", "derpibooru"):
+    for site in ("danbooru", "e621"):
         if site in file_name:
             return site
+
+    if is_derpibooru(file_name):
+        return "derpibooru"
 
     if is_dictionary(file_name):
         return "english dictionary"
@@ -728,6 +747,21 @@ def make_lines(answer):
     return lines
 
 
+# the web page that searches this tag (for the double click), or "" if the source has no such page
+# (only danbooru, e621 and derpibooru are known here, so the other sources get no link instead of a wrong one)
+# (quote: a tag can have signs like & or # that would break the address, for example "rock_&_roll")
+def make_url(answer):
+    page = SEARCH_PAGES.get(answer["source"])
+    if page is None:
+        return ""
+    return page + quote(answer["tag"], safe="")
+
+
+# the reply for a found tag: the lines of the popup and the page for the double click
+def make_reply(answer):
+    return {"show": True, "lines": make_lines(answer), "url": make_url(answer)}
+
+
 # the answer for one request of the browser
 #   payload: {"text": the text of the prompt field, "position": the position of the character under the mouse}
 def answer_request(payload):
@@ -759,7 +793,7 @@ def answer_request(payload):
     if symbol is not None:
         answer = find_word(symbol)
         if answer is not None:
-            return {"show": True, "lines": make_lines(answer)}
+            return make_reply(answer)
 
     # the mouse is not on a word (a comma, a space, outside of the text): no popup
     candidates = get_candidates(text, position)
@@ -771,7 +805,7 @@ def answer_request(payload):
     if answer is None:
         return {"show": False}
 
-    return {"show": True, "lines": make_lines(answer)}
+    return make_reply(answer)
 
 
 # ===============================================================

@@ -1510,8 +1510,31 @@
         hideTip();
     }
 
+    // double click on a word: open the search page of the tag (danbooru or e621) in a new tab
+    // (the server knows the tag and the site, it sends the ready address in answer.url,
+    //  it is empty for other sources, and then nothing happens)
+    async function onDoubleClick(field, event) {
+        if (tipOff) {
+            return;    // the server has no tag file
+        }
+        const position = getTextPositionAt(field, event.clientX, event.clientY);
+        if (position < 0) {
+            return;
+        }
+        const answer = await askServer(field.textarea.value, position);
+        if (answer === null || !answer.url) {
+            return;
+        }
+        // noopener: the new page gets no access to the WebUI page
+        window.open(answer.url, "_blank", "noopener");
+    }
+
     // adds the hover events to one prompt field
     function attachHover(field) {
+        field.textarea.addEventListener("dblclick", function (event) {
+            onDoubleClick(field, event);
+        });
+
         field.hoverX = 0;
         field.hoverY = 0;
         field.hoverTimer = null;
