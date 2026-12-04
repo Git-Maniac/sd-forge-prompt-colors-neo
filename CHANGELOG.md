@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The popup is not shown while the suggestion list of TagComplete is open, so the two do not cover each other.
 - The word search and the text of the popup are made by the server (`scripts/prompt_colors_tags.py`, API `POST /prompt_colors/tag`), the browser only sends the text and the position of the mouse and shows the lines it gets back.
 - Setting "Tag word popup delay in ms" (default 500, 0 = at once, -1 or empty = off).
+- While the tag file is still being read (about a second, it is done in the background at the first look up), the popup shows "Loading tag list" on a word. If there is no file to read (TagComplete is not installed, "None" is chosen, the file is missing), no popup is shown at all.
+- Double click on a tag word opens the page of the tag in a new tab: the wiki page on danbooru or e621, the search on derpibooru (`https://derpibooru.org/search?q=<tag>`). The site is the source of the tag (see the popup). Other sources have no page, nothing happens.
 - Hint texts on the settings page: the popup needs the extension `sd-webui-tagcomplete-neo`, wildcards need the extension `sd-dynamic-prompts-neo`.
 
 ### Changed
