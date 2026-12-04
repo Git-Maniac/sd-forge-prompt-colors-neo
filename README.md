@@ -82,6 +82,7 @@ How it works:
   - `derpibooru.csv`: the source is `derpibooru`. The category names are made from what the tags of each number are (5 = rating, 7 = character, 3 = species, 4 = oc, 8 = origin, 1 and 11 = series, 6 = body type, 9 = error), they are not from derpibooru itself.
   - `EnglishDictionary.csv`: the source is `english dictionary`, the category is `word`, and the number is how often the word is used (`uses`, not `posts`). The aliases are spelling mistakes of the word.
   - A file with a text instead of a number in the third column (like `extra-quality-tags.csv`, where it is `Quality tag`): the text is shown instead of the number.
+- While the suggestion list of TagComplete is open, the popup is not shown (so it does not cover the list).
 - Short words can match an alias by chance (for example `is` is an alias of `rock` in the tag files), the popup then says that the word is an alias.
 - The **source** comes only from the chosen file: in a merged file (`danbooru_e621_merged...`) from the category number (up to 5 is danbooru, 6 and more is e621, the same as TagComplete does it), in other files from the name of the file. The category names fit to the numbers of the file (a merged file uses the danbooru numbers 0-5 and the e621 numbers + 7).
 - The search is done by the server (`scripts/prompt_colors_tags.py`, API `POST /prompt_colors/tag`). The browser only sends the text and the position of the mouse and shows the lines it gets back.

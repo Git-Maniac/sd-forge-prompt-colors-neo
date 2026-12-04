@@ -1173,6 +1173,27 @@
 
 
     // ---------------------------------------------------------------
+    // the list of TagComplete
+    // ---------------------------------------------------------------
+
+    // is the suggestion list of the extension TagComplete open (in one of the prompt fields)?
+    // (WHY? While the user is choosing a suggestion, a second popup under the mouse would only be in the way.
+    //  The list is covered by our popup, because our popup is above it (z-index), and both show a tag.)
+    // TagComplete shows its list by setting "display: flex" on an element with the class "autocompleteParent"
+    // and hides it with "display: none", so this is looked at here.
+    function isTagCompleteListOpen() {
+        const lists = getRoot().querySelectorAll(".autocompleteParent");
+
+        for (const list of lists) {
+            if (list.style.display === "flex") {
+                return true;
+            }
+        }
+        return false;
+    }
+
+
+    // ---------------------------------------------------------------
     // find the text position under the mouse
     // ---------------------------------------------------------------
     // The backdrop has the same text and layout as the field. The browser can tell us the character at a
@@ -1433,6 +1454,11 @@
         if (!answer.show) {
             return;
         }
+
+        // the list of TagComplete was opened while we waited: no popup
+        if (isTagCompleteListOpen()) {
+            return;
+        }
         showTip(answer.lines, x, y);
     }
 
@@ -1450,6 +1476,12 @@
         // the popup is off (delay -1, empty or invalid in the settings)
         const delay = getHoverDelayMs();
         if (delay < 0) {
+            return;
+        }
+
+        // the list of TagComplete is open: no popup (and a popup that waits for its time does not come)
+        if (isTagCompleteListOpen()) {
+            onHoverStop(field);
             return;
         }
 
