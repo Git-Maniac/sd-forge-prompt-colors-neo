@@ -1430,7 +1430,7 @@
             return;
         }
 
-        if (!answer.found) {
+        if (!answer.show) {
             return;
         }
         showTip(answer.lines, x, y);

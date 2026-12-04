@@ -8,9 +8,11 @@
 #     POST /prompt_colors/tag    {"text": "1girl, long hair", "position": 9}
 # The word at that position is found here ("long hair", then "long") and looked up. The answer is
 # the lines of the popup, ready to show:
-#     {"found": true, "lines": [["pc-tip-source", "danbooru"], ["pc-tip-tag", "long_hair"], ...]}
-# or {"found": false}.
-# If the function is switched off (see load_file) the answer is {"found": false, "off": true}.
+#     {"show": true, "lines": [["pc-tip-source", "danbooru"], ["pc-tip-tag", "long_hair"], ...]}
+# If no tag or alias is found (or the mouse is not on a word at all: a comma, a space, outside of the text),
+# there is no popup:
+#     {"show": false}
+# If the function is switched off (see load_file) the answer is {"show": false, "off": true}.
 #
 # The file is the one that is chosen in the TagComplete settings ("Tag filename", option tac_tagFile).
 # Every line of the file is:   tag, category number, number of posts, "alias1,alias2,..."
@@ -49,18 +51,14 @@ for number, name in E621_CATEGORIES.items():
 # how many aliases the popup shows (some tags have hundreds, the popup would be bigger than the screen)
 MAX_ALIASES = 15
 
-# A word with fewer letters than this is NOT shown if it is only an alias of a tag. (Why? In a sentence, little
-# words like "a" or "is" are aliases of some tags by chance ("a" of "a_(phrase)", "is" of "rock"), and a popup for
-# them would only confuse. A short word that is a real tag is still shown, for example ":d", "4k" or "3d".)
-MIN_ALIAS_LENGTH = 3
-
 # how many words a group around the mouse can have at most (see add_group_candidates). 6 words are enough for
 # nearly all tags (98.5 percent of the tags have 5 words or less), and more would only make more look ups.
 MAX_GROUP_WORDS = 6
 
 # how many texts one request may look up at most (a request from outside must not make the server work for long)
-# (with 6 words per group there are about 23 texts at most for one word, so 40 is never reached by a real request)
-MAX_CANDIDATES = 40
+# (with 6 words per group there are about 23 groups at most for one word, and a group has up to 4 versions, see
+#  add_candidate. 100 is enough for that, and it is still a small number for the server.)
+MAX_CANDIDATES = 100
 
 # the characters that are taken away from both ends of a word (see strip_punctuation)
 PUNCTUATION = ".,;:!?\"'“”‘’"
@@ -72,7 +70,9 @@ PUNCTUATION = ".,;:!?\"'“”‘’"
 #   tags      tag -> (category number, posts, list of aliases)
 #   aliases   alias -> tag
 #   names     category number -> name of the category
-state = {"loaded": False, "off": False, "file": "", "tags": {}, "aliases": {}, "names": {}}
+#   symbols   the tags with a bracket, | < or > that are not the normal "name_(series)" kind,
+#             the longest first, every entry is (tag, [the ways to write it in a prompt])
+state = {"loaded": False, "off": False, "file": "", "tags": {}, "aliases": {}, "names": {}, "symbols": []}
 
 
 # ===============================================================
@@ -142,6 +142,17 @@ def find_source(category):
 # (tags are separated by commas in a prompt, and brackets, | and < > are prompt syntax, not part of a tag)
 TAG_END_CHARS = ",\n()[]{}|<>"
 
+# these characters end a sentence, if a space or the end of the text is right behind them (see is_sentence_end)
+SENTENCE_END_CHARS = ".!?"
+
+# The characters of TAG_END_CHARS that can be part of a symbol tag (like ">_<", ";)" or "|_|"). The comma and the
+# line break are not here: a tag never has them.
+SYMBOL_CHARS = "()[]{}|<>"
+
+# The characters that get a \ in front of them when the tag is written in a prompt: Stable Diffusion takes a
+# ( ) [ ] as a sign for emphasis, so a tag like ";)" is written as ";\)" there.
+ESCAPED_CHARS = "()[]"
+
 
 # The browser counts a character outside of the basic characters (for example an emoji) as 2 positions,
 # Python counts it as 1. This gives the Python position for a position of the browser.
@@ -181,18 +192,38 @@ def cut_weight(text):
     return re.sub(r":\s*-?[\d.]+\s*$", "", text)
 
 
-# the position where the tag around "position" starts (the tag ends at a tag end character)
+# is the character at this position the end of a sentence? That is a . or ! or ? with a space, a line break
+# or the end of the text right behind it.
+# (Why? In a sentence like "a girl on the beach. she smiles!" the sentences must be looked up one by one.
+#  But a . ! or ? INSIDE of a tag must not cut it: "love_live!", "d.va", ":d" and "?!" are real tags. Inside of
+#  a tag there is no space right behind the character, so the check "space behind it" tells them apart.)
+def is_sentence_end(text, position):
+    if position < 0 or position >= len(text):
+        return False
+    if text[position] not in SENTENCE_END_CHARS:
+        return False
+
+    # at the end of the text, or a space behind it
+    if position + 1 == len(text):
+        return True
+    return is_space(text, position + 1)
+
+
+# the position where the tag around "position" starts
+# (the tag ends at a tag end character, or after the end of a sentence)
 def find_tag_start(text, position):
     start = position
-    while start > 0 and not is_tag_end(text, start - 1):
+    while start > 0 and not is_tag_end(text, start - 1) and not is_sentence_end(text, start - 1):
         start -= 1
     return start
 
 
 # the position of the last character of the tag around "position"
+# (the sentence end sign is the last character of the tag: "love_live!" keeps its "!", the stripped version
+#  without it is tried too, see add_candidate)
 def find_tag_end(text, position):
     end = position
-    while end + 1 < len(text) and not is_tag_end(text, end + 1):
+    while end + 1 < len(text) and not is_tag_end(text, end + 1) and not is_sentence_end(text, end):
         end += 1
     return end
 
@@ -231,17 +262,34 @@ def find_word_index(words, position):
 # takes punctuation away from both ends of a text: "cliffs." -> "cliffs"
 # (in a sentence a word is often followed by a . or ! or ?, but the tag does not have it.
 #  Only the ends are cleaned, so a . or ! inside of a tag stays.)
+# If the punctuation is a word of its own, like the "!?" in "a !?", the text is NOT changed: cleaning it would
+# leave "a " and the text would be looked up as another word.
 def strip_punctuation(text):
-    return text.strip(PUNCTUATION)
+    cleaned = text.strip(PUNCTUATION)
+
+    # a space is now at the end or at the start: the punctuation was a word of its own
+    if cleaned != cleaned.strip():
+        return text
+    return cleaned
 
 
 # adds a text to the list of words to look up (if it is not empty and not in the list yet)
-# The text is added as it is, and - if it has punctuation at its ends - once more without the punctuation.
-# (the text as it is comes first, because a few tags really end with punctuation, like "...?!")
+# The versions are tried in this order:
+#   1. the text as it is (a tag can look like a weight: "1:1" is a tag, and some tags end with punctuation)
+#   2. the text without a weight at the end ("blue eyes:1.2" -> "blue eyes")
+#   3. both of them without punctuation at the ends ("cliffs." -> "cliffs")
+# (the order matters: the more exact version must be tried first, the first one that is found is the answer)
 def add_candidate(candidates, text):
-    text = cut_weight(text).strip()
+    as_it_is = text.strip()
+    without_weight = cut_weight(as_it_is).strip()
 
-    for version in (text, strip_punctuation(text)):
+    versions = [
+        as_it_is,
+        without_weight,
+        strip_punctuation(as_it_is),
+        strip_punctuation(without_weight),
+    ]
+    for version in versions:
         if version != "" and version not in candidates:
             candidates.append(version)
 
@@ -295,6 +343,111 @@ def get_candidates(text, position):
     # 3. the one word under the mouse
     add_candidate(candidates, words[index][0])
     return candidates
+
+
+# ===============================================================
+# 2c. Symbol tags
+# ===============================================================
+# Some tags are made only of signs, for example ">_<", ";)", "|_|" or ":>". The signs ) ( ] [ } { | < > cut a tag
+# in a prompt (see TAG_END_CHARS), so these tags can not be found by the normal search. Here they are looked
+# for first: the tag is searched in the text around the mouse.
+# (Only about 300 tags are like this, so looking at all of them for one hover is fast.)
+
+
+# is this tag a symbol tag? It has one of SYMBOL_CHARS, but it is not the normal kind with a part in brackets, like
+# "d.va_(overwatch)" or "stelle_(honkai:_star_rail)". That kind is written with \( and \) in a prompt and is found by
+# the normal search.
+def is_symbol_tag(tag):
+    # take all parts in brackets away: "d.va_(overwatch)" -> "d.va_"
+    rest = re.sub(r"\([^()]*\)", "", tag)
+
+    # a sign is left over: ">_<", ";)", "|_|" (the part in brackets could not be taken away)
+    for character in SYMBOL_CHARS:
+        if character in rest:
+            return True
+
+    # only signs were in the tag and the brackets took them away, for example "(o)_(o)": nothing but "_" is left
+    return not any(character.isalnum() for character in rest)
+
+
+# the tag as it is written in a prompt: a \ in front of ( ) [ ]  (";)" becomes ";\)")
+def make_escaped_form(tag):
+    escaped = ""
+    for character in tag:
+        if character in ESCAPED_CHARS:
+            escaped += "\\"
+        escaped += character
+    return escaped
+
+
+# the length of a symbol entry (it is used to sort the list)
+def symbol_length(entry):
+    return len(entry[0])
+
+
+# builds the list of the symbol tags from all tags (it is done once, when the tag file is loaded)
+# Every entry is (tag, [the ways to write it in a prompt]). The longest tags are first, so ">:)" is tried
+# before ":)" (otherwise the short tag would be found inside of the long one).
+def build_symbol_list(tags):
+    symbols = []
+    sign_set = frozenset(SYMBOL_CHARS)
+
+    for tag in tags:
+        # most tags have none of the signs: this check is fast and skips them
+        if sign_set.isdisjoint(tag):
+            continue
+        if not is_symbol_tag(tag):
+            continue
+
+        forms = [tag]
+        escaped = make_escaped_form(tag)
+        if escaped != tag:
+            forms.append(escaped)
+        symbols.append((tag, forms))
+
+    symbols.sort(key=symbol_length, reverse=True)
+    return symbols
+
+
+# is the character at this position a border of a tag: a space, a line break, a comma, or outside of the text?
+# (A symbol tag must have such a border on both sides, otherwise the signs only belong to some other text. For
+#  example ":)" in "(smile:)" is not the tag, but ":)" in "a, :), b" is.)
+def is_border(text, position):
+    if position < 0 or position >= len(text):
+        return True
+    return text[position].isspace() or text[position] == ","
+
+
+# does this form of a symbol tag stand in the text, with the position "position" inside of it?
+def form_covers_position(text, form, position):
+    # only the part of the text where the form can cover the position is searched (a short part, so it is fast)
+    window_start = max(0, position - len(form) + 1)
+    window_end = min(len(text), position + len(form))
+
+    start = text.find(form, window_start, window_end)
+    while start != -1:
+        end = start + len(form)
+        covers = start <= position < end
+        if covers and is_border(text, start - 1) and is_border(text, end):
+            return True
+        start = text.find(form, start + 1, window_end)
+
+    return False
+
+
+# the symbol tag that stands at the position of the mouse, or None
+def find_symbol_tag(text, position):
+    # the tag file has small letters only. The text is made small too, but only if this does not change the
+    # length (the positions must stay the same)
+    lowered = text.lower()
+    if len(lowered) != len(text):
+        lowered = text
+
+    for tag, forms in state["symbols"]:
+        for form in forms:
+            if form_covers_position(lowered, form, position):
+                return tag
+    return None
 
 
 # ===============================================================
@@ -405,6 +558,7 @@ def load_file():
     state["tags"] = tags
     state["aliases"] = aliases
     state["names"] = pick_names(file_name)
+    state["symbols"] = build_symbol_list(tags)
     state["file"] = file_name.lower()
     state["loaded"] = True    # set last: only now a look up may use the dictionaries
     print(f"[Prompt Colors] tag file loaded: {file_name} ({len(tags)} tags)")
@@ -433,13 +587,8 @@ def find_word(word):
     if tag is None:
         return None
 
-    # a very short word that is only an alias is ignored (see MIN_ALIAS_LENGTH)
-    if via_alias and len(key) < MIN_ALIAS_LENGTH:
-        return None
-
     category, posts, alias_list = state["tags"][tag]
     return {
-        "found": True,
         "tag": tag,
         "source": find_source(category),
         "category": state["names"].get(category, "category " + str(category)),
@@ -494,18 +643,32 @@ def answer_request(payload):
     try:
         position = int(payload.get("position", -1))
     except (TypeError, ValueError):
-        return {"found": False}
+        return {"show": False}
 
     # "off": the browser stops asking, so it does not send a request for every hover for nothing
     if not load_file():
-        return {"found": False, "off": True}
+        return {"show": False, "off": True}
 
     position = browser_to_python_position(text, position)
-    answer = find_first(get_candidates(text, position))
-    if answer is None:
-        return {"found": False}
 
-    return {"found": True, "lines": make_lines(answer)}
+    # a symbol tag like ">_<" or ";)" is looked for first, because the normal search would cut it at the signs
+    symbol = find_symbol_tag(text, position)
+    if symbol is not None:
+        answer = find_word(symbol)
+        if answer is not None:
+            return {"show": True, "lines": make_lines(answer)}
+
+    # the mouse is not on a word (a comma, a space, outside of the text): no popup
+    candidates = get_candidates(text, position)
+    if len(candidates) == 0:
+        return {"show": False}
+
+    # no tag and no alias found: no popup
+    answer = find_first(candidates)
+    if answer is None:
+        return {"show": False}
+
+    return {"show": True, "lines": make_lines(answer)}
 
 
 # ===============================================================
@@ -520,7 +683,7 @@ def add_api(demo, app):
             return answer_request(payload)
         except Exception as error:
             print(f"[Prompt Colors] tag search failed: {error}")
-            return {"found": False}
+            return {"show": False}
 
 
 script_callbacks.on_app_started(add_api)
