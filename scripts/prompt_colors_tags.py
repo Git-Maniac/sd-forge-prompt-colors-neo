@@ -40,6 +40,20 @@ TAGS_DIR = os.path.join(EXTENSIONS_DIR, "sd-webui-tagcomplete-neo", "tags")
 DANBOORU_CATEGORIES = {0: "general", 1: "artist", 3: "copyright", 4: "character", 5: "meta"}
 E621_CATEGORIES = {0: "general", 1: "artist", 2: "contributor", 3: "copyright", 4: "character", 5: "species", 6: "invalid", 7: "meta", 8: "lore"}
 
+# The names of the derpibooru numbers. Derpibooru has no list of its own in the files, so the names are taken
+# from what the tags of each number are: 5 has "safe" and "explicit" (the rating), 7 has "twilight_sparkle" and
+# "rainbow_dash" (characters), 3 has "pony" and "unicorn" (species), 4 has "oc" (original characters),
+# 8 has "screencap" and "edit" (where the picture comes from), 9 has "artist_needed" (a mistake in the data),
+# 11 has "fallout_equestria" (fan-made series), 1 has "g4" (official series), 6 has "anthro" (the body shape).
+# These names are NOT from derpibooru itself. The number 10 has no tag in the file, its name is a guess.
+DERPIBOORU_CATEGORIES = {
+    0: "general", 1: "series (official)", 3: "species", 4: "oc", 5: "rating", 6: "body type",
+    7: "character", 8: "origin", 9: "error", 10: "spoiler", 11: "series (fan-made)",
+}
+
+# The English dictionary has only one number, 0. The number after it is how often the word is used.
+DICTIONARY_CATEGORIES = {0: "word"}
+
 # The merged files (danbooru AND e621) use the danbooru numbers 0-5 and the e621 numbers + 7 (so 7-15).
 # TagComplete does the same: numbers up to 5 are danbooru, 6 and more are e621.
 # (the merged names are built from the two lists above, so every name stands in only one place)
@@ -70,9 +84,10 @@ PUNCTUATION = ".,;:!?\"'“”‘’"
 #   tags      tag -> (category number, posts, list of aliases)
 #   aliases   alias -> tag
 #   names     category number -> name of the category
+#   count     how the number in the third column is called: "posts" (tag files) or "uses" (dictionary)
 #   symbols   the tags with a bracket, | < or > that are not the normal "name_(series)" kind,
 #             the longest first, every entry is (tag, [the ways to write it in a prompt])
-state = {"loaded": False, "off": False, "file": "", "tags": {}, "aliases": {}, "names": {}, "symbols": []}
+state = {"loaded": False, "off": False, "file": "", "tags": {}, "aliases": {}, "names": {}, "count": "posts", "symbols": []}
 
 
 # ===============================================================
@@ -99,6 +114,19 @@ def is_merged(file_name):
     return "e621" in name
 
 
+# is this the English dictionary (words and how often they are used, no tags)?
+def is_dictionary(file_name):
+    return "englishdictionary" in file_name.lower()
+
+
+# the word for the number in the third column: the dictionary counts "uses", the tag files count "posts"
+# (a word is not a post, so "3,400,031,103 posts" for "that" would be wrong)
+def pick_count_word(file_name):
+    if is_dictionary(file_name):
+        return "uses"
+    return "posts"
+
+
 # which names for the category numbers fit to this file
 # (the merged check comes first, because the name of a merged file also contains "danbooru" and "e621")
 def pick_names(file_name):
@@ -109,6 +137,10 @@ def pick_names(file_name):
         return DANBOORU_CATEGORIES
     if "e621" in name:
         return E621_CATEGORIES
+    if "derpibooru" in name:
+        return DERPIBOORU_CATEGORIES
+    if is_dictionary(name):
+        return DICTIONARY_CATEGORIES
     return {}    # unknown file: the number is shown as it is, a wrong name would be worse than a number
 
 
@@ -127,6 +159,9 @@ def find_source(category):
     for site in ("danbooru", "e621", "derpibooru"):
         if site in file_name:
             return site
+
+    if is_dictionary(file_name):
+        return "english dictionary"
     return ""    # an unknown file: no source line is better than a guess
 
 
@@ -466,20 +501,29 @@ def get_tag_file_name():
 
 
 # one line of the file -> (tag, category number, posts, list of aliases), or None if the line is not a tag
+# "posts" is a number, or - if the third column has a text, like "Quality tag" in extra-quality-tags.csv - this text
+# (so these files can be used too, the text is shown in the popup instead of the number)
 def parse_row(row):
     if len(row) < 3 or row[0] == "":
         return None
 
-    # a line like "masterpiece,5,Quality tag" has no post number, it is skipped
+    # a line without a category number is broken, it is skipped
     # (a broken line must not stop the whole file from loading)
-    if not row[1].isdigit() or not row[2].isdigit():
+    if not row[1].isdigit():
+        return None
+
+    # the third column: a number, or a text
+    posts = row[2].strip()
+    if posts.isdigit():
+        posts = int(posts)
+    elif posts == "":
         return None
 
     alias_list = []
     if len(row) > 3 and row[3] != "":
         alias_list = row[3].split(",")
 
-    return (normalize(row[0]), int(row[1]), int(row[2]), alias_list)
+    return (normalize(row[0]), int(row[1]), posts, alias_list)
 
 
 # adds one tag (and its aliases) to the two dictionaries
@@ -558,6 +602,7 @@ def load_file():
     state["tags"] = tags
     state["aliases"] = aliases
     state["names"] = pick_names(file_name)
+    state["count"] = pick_count_word(file_name)
     state["symbols"] = build_symbol_list(tags)
     state["file"] = file_name.lower()
     state["loaded"] = True    # set last: only now a look up may use the dictionaries
@@ -622,8 +667,12 @@ def make_lines(answer):
 
     lines.append(["pc-tip-tag", answer["tag"]])
 
-    # format(number, ",") writes 6657377 as 6,657,377, which is easier to read
-    lines.append(["pc-tip-info", answer["category"] + "  ·  " + format(answer["posts"], ",") + " posts"])
+    # a number is written with separators (6657377 as 6,657,377), which is easier to read, and it is followed by
+    # "posts" or "uses". A text from the file (like "Quality tag") is shown as it is.
+    count = answer["posts"]
+    if isinstance(count, int):
+        count = format(count, ",") + " " + state["count"]
+    lines.append(["pc-tip-info", answer["category"] + "  ·  " + count])
 
     # if the word of the prompt was an alias, say so, otherwise the shown tag looks like a different word
     if answer["via_alias"]:
