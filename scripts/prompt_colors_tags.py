@@ -20,6 +20,7 @@
 import csv
 import os
 import re
+import threading
 
 from fastapi import Body
 
@@ -87,7 +88,11 @@ PUNCTUATION = ".,;:!?\"'“”‘’"
 #   count     how the number in the third column is called: "posts" (tag files) or "uses" (dictionary)
 #   symbols   the tags with a bracket, | < or > that are not the normal "name_(series)" kind,
 #             the longest first, every entry is (tag, [the ways to write it in a prompt])
-state = {"loaded": False, "off": False, "file": "", "tags": {}, "aliases": {}, "names": {}, "count": "posts", "symbols": []}
+#   loading   True as soon as the background thread is started (so it is started only once)
+state = {"loaded": False, "loading": False, "off": False, "file": "", "tags": {}, "aliases": {}, "names": {}, "count": "posts", "symbols": []}
+
+# only one thread may start the loading (see load_file)
+load_lock = threading.Lock()
 
 
 # ===============================================================
@@ -575,29 +580,30 @@ def switch_off(reason):
 # (Why only once and why at the first look up? Reading takes about a second, and a user who never hovers
 #  a word should not pay for it at the start of the WebUI. And at the first look up the settings are
 #  surely loaded, which is not sure when this script is started.)
-def load_file():
-    if state["loaded"]:
-        return True
-    if state["off"]:
-        return False    # the reason was printed already, so nothing is printed again
-
+def find_tag_file():
     # no TagComplete: there is no tag file to read
     if not os.path.isdir(TAGS_DIR):
         switch_off("the extension TagComplete (sd-webui-tagcomplete-neo) was not found")
-        return False
+        return None
 
     # TagComplete has "None" or nothing chosen
     file_name = get_tag_file_name()
     if file_name is None:
         switch_off("no TagComplete tag file is chosen")
-        return False
+        return None
 
     # the chosen file does not exist (for example it was deleted)
     path = os.path.join(TAGS_DIR, file_name)
     if not os.path.isfile(path):
         switch_off("the TagComplete tag file " + file_name + " was not found")
-        return False
+        return None
 
+    return file_name
+
+
+# reads the file (the slow part, about a second), it runs in the background thread
+def read_everything(file_name):
+    path = os.path.join(TAGS_DIR, file_name)
     tags, aliases = read_tag_file(path)
     state["tags"] = tags
     state["aliases"] = aliases
@@ -608,6 +614,45 @@ def load_file():
     state["loaded"] = True    # set last: only now a look up may use the dictionaries
     print(f"[Prompt Colors] tag file loaded: {file_name} ({len(tags)} tags)")
     return True
+
+
+# Starts reading the tag file in the background (only the first time) and tells how it is going.
+# Returns "ready" (the file is read), "off" (there is no file to read) or "loading" (still reading).
+# (Why a background thread? Reading takes about a second. If the request waited for it, the user would see
+#  nothing at all. Now the request answers at once, and the popup can say "Loading tag list".)
+def load_file():
+    if state["loaded"]:
+        return "ready"
+    if state["off"]:
+        return "off"    # the reason was printed already, so nothing is printed again
+
+    # the lock makes sure that only ONE thread is started, even if two requests come at the same time
+    with load_lock:
+        if not state["loading"]:
+            # the quick checks are done HERE, not in the thread: if there is no file to read
+            # (no TagComplete, "None" chosen, file missing), the answer is "off" at once and the popup
+            # never says "Loading tag list" for a list that will never come
+            file_name = find_tag_file()
+            if file_name is None:
+                return "off"
+            state["loading"] = True
+            threading.Thread(target=run_loading, args=(file_name,), daemon=True).start()
+
+    # the thread may have been very fast: look again
+    if state["loaded"]:
+        return "ready"
+    if state["off"]:
+        return "off"
+    return "loading"
+
+
+# the work of the background thread
+# (an error must not stay unseen: without this the popup would say "Loading tag list" forever)
+def run_loading(file_name):
+    try:
+        read_everything(file_name)
+    except Exception as error:
+        switch_off("the tag file could not be read (" + str(error) + ")")
 
 
 # ===============================================================
@@ -694,11 +739,20 @@ def answer_request(payload):
     except (TypeError, ValueError):
         return {"show": False}
 
+    status = load_file()
+
     # "off": the browser stops asking, so it does not send a request for every hover for nothing
-    if not load_file():
+    if status == "off":
         return {"show": False, "off": True}
 
     position = browser_to_python_position(text, position)
+
+    # the file is still being read: we do not know yet if the word is a tag, so the popup only says that
+    # (it is shown only on a word, not on a comma or a space, like the real popup)
+    if status == "loading":
+        if len(get_candidates(text, position)) == 0:
+            return {"show": False}
+        return {"show": True, "lines": [["pc-tip-info", "Loading tag list"]]}
 
     # a symbol tag like ">_<" or ";)" is looked for first, because the normal search would cut it at the signs
     symbol = find_symbol_tag(text, position)
