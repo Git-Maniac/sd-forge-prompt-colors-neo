@@ -124,10 +124,11 @@ def on_ui_settings():
 
     # the tag file for the popup, right of the delay field (see style.css), it is read once after the start of the WebUI
     # (the list shows only the files that are in the tags folder when the WebUI starts)
+    # (the label has two lines, so the input box is as high as the one of the delay field, see style.css)
     tag_files = list_tag_files()
     shared.opts.add_option(
         "prompt_colors_tag_file",
-        shared.OptionInfo(pick_default_file(tag_files), "Tag file for the popup  (needs a restart of the WebUI)", gr.Dropdown, {"choices": tag_files}, section=section),
+        shared.OptionInfo(pick_default_file(tag_files), "Tag word reference file\n(needs a restart of the WebUI)", gr.Dropdown, {"choices": tag_files}, section=section),
     )
 
     # last line: the general hint text

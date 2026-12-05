@@ -75,7 +75,7 @@ The popup is shown only if a tag or an alias is found. On any other word, on a c
 
 How it works:
 
-- The popup uses the tag file that is chosen in the setting **Tag file for the popup**, from the `tags` folder of this extension. No other extension is needed for it. The list shows the `.csv` files that are in the `tags` folder (at the start of the WebUI), the file with `merged` in its name (danbooru and e621 together) is the default. The name of a file must have `danbooru`, `e621` or both in it, so the popup knows its category names. The file is read **once**, at the first look up after the start of the WebUI. A changed choice is used after the WebUI is restarted.
+- The popup uses the tag file that is chosen in the setting **Tag word reference file**, from the `tags` folder of this extension. No other extension is needed for it. The list shows the `.csv` files that are in the `tags` folder (at the start of the WebUI), the file with `merged` in its name (danbooru and e621 together) is the default. The name of a file must have `danbooru`, `e621` or both in it, so the popup knows its category names. The file is read **once**, at the first look up after the start of the WebUI. A changed choice is used after the WebUI is restarted.
 - If the file does not exist, the popup is switched off until the WebUI is restarted. A message in the console tells why.
 - The word is found like this: first the whole tag between two commas or brackets (`long hair`), then groups of 2 to 6 words around the mouse, the longest first, then only the one word under the mouse. So a tag is also found in a sentence or in tags without commas: in `a girl with huge breasts` the mouse on `huge` or `breasts` finds `huge_breasts`. The end of a sentence is handled like a comma: a `.` `!` or `?` with a space or the end of the text behind it ends the part that is looked up, so `a girl on the beach. she smiles!` is looked up sentence by sentence. A `.` `!` `?` `:` `;` inside of a tag does not cut it (`love_live!`, `d.va`, `1:1`, `:d`). Punctuation at the ends is ignored (`cliffs.` finds `cliffs`), a weight like `:1.2` is ignored, and `_` and spaces are the same. A bracket with a backslash in front of it (`name \(series\)`) is part of the tag.
 - Symbol tags made of signs like `>_<`, `;)`, `:<`, `|_|` or `>:)` are found too, although the signs `( ) [ ] { } | < >` normally cut a tag. About 300 tags are like this. They are looked for first around the mouse, and they must have a comma, a space, a line break or the border of the text on both sides. A backslash in front of a bracket (`;\)`) works too.
@@ -87,7 +87,7 @@ How it works:
 
 The setting is in **Settings -> Extensions -> Prompt Colors**:
 
-- **Tag file for the popup**: which of the `.csv` files in the `tags` folder is used (right of the delay field). It is read once after the start of the WebUI, so a changed choice needs a restart.
+- **Tag word reference file**: which of the `.csv` files in the `tags` folder is used (right of the delay field). It is read once after the start of the WebUI, so a changed choice needs a restart.
 - **Tag word popup delay in ms**: how long the mouse must rest on a word before the popup appears. Default 500. `0` shows it at once. `-1`, an empty field or a text switches the popup off.
 
 ### Autocomplete order after `<`

@@ -117,9 +117,46 @@ textarea.pc-field::-webkit-scrollbar-thumb {
     top: 12px;
 }
 
-/* the tag file dropdown is in the next cell right of the popup delay field */
+/* the tag file dropdown is right of the popup delay field. It is two columns wide (at least 536px), so that the
+   whole name of the longest file is readable. A bigger number makes it wider. */
 #setting_prompt_colors_tag_file {
     order: 5;
+    grid-column: span 2;
+}
+
+/* the label of the dropdown has two lines (a line break is in the text, see prompt_colors_settings.py), like the
+   label of the popup delay field, so both input boxes are at the same height. Without this rule the browser
+   would show the line break as a space. */
+#setting_prompt_colors_tag_file [data-testid="block-info"] {
+    white-space: pre-line;
+}
+
+/* the input boxes of the popup delay field and the tag file dropdown have the same height (36px).
+   The delay field is a number input, so the input itself is set. The dropdown box is the element with the
+   class "wrap" (the input is inside of it), so this one is set, and the inner parts fill it. */
+#setting_prompt_colors_tag_delay input[type="number"],
+#setting_prompt_colors_tag_file .wrap {
+    height: 36px !important;
+    min-height: 36px !important;
+    box-sizing: border-box;
+}
+#setting_prompt_colors_tag_file .wrap-inner {
+    height: 100% !important;
+    min-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    align-items: center;
+}
+#setting_prompt_colors_tag_file input {
+    height: 100% !important;
+}
+
+/* the dropdown box is about 8px lower than the box of the delay field (the gap under its label is bigger).
+   position relative moves only the picture of the box, the layout stays the same. A bigger number moves it
+   further up. */
+#setting_prompt_colors_tag_file .wrap {
+    position: relative;
+    top: -8px;
 }
 
 /* the response delay (timer) field is alone in its row: it starts a new row (first column), and the general
