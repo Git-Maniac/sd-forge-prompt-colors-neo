@@ -128,7 +128,7 @@ def on_ui_settings():
     tag_files = list_tag_files()
     shared.opts.add_option(
         "prompt_colors_tag_file",
-        shared.OptionInfo(pick_default_file(tag_files), "Tag word reference file\n(needs a restart of the WebUI)", gr.Dropdown, {"choices": tag_files}, section=section),
+        shared.OptionInfo(pick_default_file(tag_files), "Tag word reference file\n(requires restart)", gr.Dropdown, {"choices": tag_files}, section=section),
     )
 
     # last line: the general hint text
