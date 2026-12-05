@@ -76,7 +76,7 @@ textarea.pc-field::-webkit-scrollbar-thumb {
 
 /* the last rows (behind all colors), from left to right:
    first:  the chunk line color field starts a new row (first column), then the chunk size field
-   second: the popup delay field starts a new row (first column), the hint about TagComplete is right of it
+   second: the popup delay field starts a new row (first column), the tag file dropdown is right of it
    third:  the color response delay (timer) field, alone in its row
    last:   the general hint text */
 #setting_prompt_colors_chunk_line_color {
@@ -93,7 +93,6 @@ textarea.pc-field::-webkit-scrollbar-thumb {
 
 /* the hint texts: no frame and no box around the text, the text is bold */
 #setting_prompt_colors_color_hint,
-#setting_prompt_colors_tagcomplete_hint,
 #setting_prompt_colors_wildcard_hint {
     border: none !important;
     box-shadow: none !important;
@@ -101,7 +100,6 @@ textarea.pc-field::-webkit-scrollbar-thumb {
     font-weight: bold;
 }
 #setting_prompt_colors_color_hint *,
-#setting_prompt_colors_tagcomplete_hint *,
 #setting_prompt_colors_wildcard_hint * {
     border: none !important;
     box-shadow: none !important;
@@ -110,7 +108,7 @@ textarea.pc-field::-webkit-scrollbar-thumb {
 }
 
 /* the wildcard hint is in the next cell right of the wildcard color field (it is added right behind it in
-   prompt_colors_settings.py), at the bottom of the row, like the TagComplete hint.
+   prompt_colors_settings.py), at the bottom of the row.
    It is then moved 12px further down (position relative: only the picture moves, the row keeps its height),
    so that its text is in line with the text of the field on the left. A bigger number moves it further down. */
 #setting_prompt_colors_wildcard_hint {
@@ -119,15 +117,9 @@ textarea.pc-field::-webkit-scrollbar-thumb {
     top: 12px;
 }
 
-/* the TagComplete hint is in the next cell right of the popup delay field,
-   at the bottom of the row, so that its text is in line with the text of the field.
-   It is then moved 12px further down (position relative: only the picture moves, the row keeps its height),
-   the same as the wildcard hint above. */
-#setting_prompt_colors_tagcomplete_hint {
+/* the tag file dropdown is in the next cell right of the popup delay field */
+#setting_prompt_colors_tag_file {
     order: 5;
-    align-self: end;
-    position: relative;
-    top: 12px;
 }
 
 /* the response delay (timer) field is alone in its row: it starts a new row (first column), and the general

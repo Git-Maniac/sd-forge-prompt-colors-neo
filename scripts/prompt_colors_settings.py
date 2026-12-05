@@ -6,6 +6,8 @@
 # in the third column, change the hint in the second column too (or leave it,
 # then it still shows the original color of the extension).
 
+import os
+
 import gradio as gr
 
 from modules import script_callbacks, shared
@@ -15,6 +17,28 @@ from modules import script_callbacks, shared
 #   comment            -> comment green
 #   wildcard           -> string orange
 #   $ % | <>           -> variable, keyword, control keyword and type colors
+# The tags folder of this extension (the extension folder is one level above this file)
+TAGS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tags")
+
+
+# the .csv files in the tags folder: these are the files that can be chosen for the popup, so a chosen file always exists
+# (the file name tells the code which site it is from: danbooru, e621 or both, see scripts/prompt_colors_tags.py)
+def list_tag_files():
+    if not os.path.isdir(TAGS_DIR):
+        return []
+    files = [name for name in os.listdir(TAGS_DIR) if name.lower().endswith(".csv")]
+    return sorted(files)
+
+
+# the file that is chosen at the start: the one with both sites ("merged") if there is one, else the first file
+def pick_default_file(files):
+    for name in files:
+        if "merged" in name.lower():
+            return name
+    if len(files) > 0:
+        return files[0]
+    return ""
+
 KEYWORDS = "BREAK, AND, ADDCOMM, ADDBASE, ADDCOL, ADDROW, score_9, score_8_up, score_7_up, score_6, score_5, score_4"
 
 # (the layout of the settings page, for example which field starts a new row, is in style.css.
@@ -89,7 +113,7 @@ def on_ui_settings():
     )
 
     # the popup with tag, category, posts and aliases when the mouse rests on a word
-    # (the tag file is the one chosen in the TagComplete settings)
+    # (the tag file is chosen in the next setting)
     # this is the time the mouse must rest on the word, in milliseconds
     # -1 or an empty field = no popup (0 = at once)
     # (gr.Number is set by hand, so that the lowest value can be -1 and the arrow buttons change it by 1)
@@ -98,8 +122,13 @@ def on_ui_settings():
         shared.OptionInfo(500, "Tag word popup delay in ms  (-1=off, default 500ms)", gr.Number, {"step": 1, "minimum": -1, "precision": 0}, section=section),
     )
 
-    # the hint about the TagComplete extension (right of the popup delay field, see style.css)
-    add_hint("prompt_colors_tagcomplete_hint", "Tag word popup needs extension 'sd-webui-tagcomplete-neo'", section)
+    # the tag file for the popup, right of the delay field (see style.css), it is read once after the start of the WebUI
+    # (the list shows only the files that are in the tags folder when the WebUI starts)
+    tag_files = list_tag_files()
+    shared.opts.add_option(
+        "prompt_colors_tag_file",
+        shared.OptionInfo(pick_default_file(tag_files), "Tag file for the popup  (needs a restart of the WebUI)", gr.Dropdown, {"choices": tag_files}, section=section),
+    )
 
     # last line: the general hint text
     add_hint("prompt_colors_color_hint", "In general an empty, invalid or negative value disables that function", section)

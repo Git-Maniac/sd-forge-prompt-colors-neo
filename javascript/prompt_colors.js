@@ -20,7 +20,7 @@
 //                     partner get a frame (the color is in the settings, an empty or invalid color = off)
 //   __name__          wildcards (from the first __ to the next __)
 //   hover popup       when the mouse rests on a word, a popup shows its tag, category, posts and aliases
-//                     from the tag file chosen in TagComplete (see scripts/prompt_colors_tags.py)
+//                     from the tag file of this extension (see scripts/prompt_colors_tags.py)
 //   # ... and // ...  comment until the end of the line
 //   /* ... */         comment (can be over several lines)
 //
@@ -1130,10 +1130,10 @@
 
 
     // ===============================================================
-    // 8c. Hover popup: tag info from the TagComplete tag file
+    // 8c. Hover popup: tag info from the tag file of this extension
     // ===============================================================
     // When the mouse rests on a word in a prompt field, the server (scripts/prompt_colors_tags.py)
-    // looks it up in the tag file that is chosen in the TagComplete settings. If it is found,
+    // looks it up in the tag file of this extension. If it is found,
     // a small popup shows the source, the tag, the category, the number of posts and the aliases.
     //
     // WHY IS THERE JAVASCRIPT AT ALL?

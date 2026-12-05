@@ -1,4 +1,4 @@
-# Looks up a word of the prompt in the tag file that TagComplete uses (for the hover popup).
+# Looks up a word of the prompt in the tag file of this extension (for the hover popup).
 #
 # WHY IS THIS IN PYTHON?
 #   The tag files are big (the newest one has about 350000 tags). Python reads such a file easily, and
@@ -14,7 +14,8 @@
 #     {"show": false}
 # If the function is switched off (see load_file) the answer is {"show": false, "off": true}.
 #
-# The file is the one that is chosen in the TagComplete settings ("Tag filename", option tac_tagFile).
+# The file is in the "tags" folder of this extension, it is chosen in the settings ("Tag file", option
+# prompt_colors_tag_file, see prompt_colors_settings.py). Three files are supported: danbooru, e621 and both together.
 # Every line of the file is:   tag, category number, number of posts, "alias1,alias2,..."
 
 import csv
@@ -32,32 +33,18 @@ from modules import script_callbacks, shared
 # 1. Fixed values
 # ===============================================================
 
-# the tags folder of TagComplete (the extensions folder is two levels above this file)
+# the tags folder of this extension (the extension folder is one level above this file)
 # (it is built from the place of this file, so it works on every computer and in every folder)
-EXTENSIONS_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TAGS_DIR = os.path.join(EXTENSIONS_DIR, "sd-webui-tagcomplete-neo", "tags")
+EXTENSION_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TAGS_DIR = os.path.join(EXTENSION_DIR, "tags")
 
-# the names of the category numbers
-# (every site has its own numbers, so the number alone would be a wrong or empty name for another site)
+# The names of the category numbers. Every site has its own numbers, so the number alone would mean
+# something different in each file.
 DANBOORU_CATEGORIES = {0: "general", 1: "artist", 3: "copyright", 4: "character", 5: "meta"}
 E621_CATEGORIES = {0: "general", 1: "artist", 2: "contributor", 3: "copyright", 4: "character", 5: "species", 6: "invalid", 7: "meta", 8: "lore"}
 
-# The names of the derpibooru numbers. Derpibooru has no list of its own in the files, so the names are taken
-# from what the tags of each number are: 5 has "safe" and "explicit" (the rating), 7 has "twilight_sparkle" and
-# "rainbow_dash" (characters), 3 has "pony" and "unicorn" (species), 4 has "oc" (original characters),
-# 8 has "screencap" and "edit" (where the picture comes from), 9 has "artist_needed" (a mistake in the data),
-# 11 has "fallout_equestria" (fan-made series), 1 has "g4" (official series), 6 has "anthro" (the body shape).
-# These names are NOT from derpibooru itself. The number 10 has no tag in the file, its name is a guess.
-DERPIBOORU_CATEGORIES = {
-    0: "general", 1: "series (official)", 3: "species", 4: "oc", 5: "rating", 6: "body type",
-    7: "character", 8: "origin", 9: "error", 10: "spoiler", 11: "series (fan-made)",
-}
-
-# The English dictionary has only one number, 0. The number after it is how often the word is used.
-DICTIONARY_CATEGORIES = {0: "word"}
-
-# The merged files (danbooru AND e621) use the danbooru numbers 0-5 and the e621 numbers + 7 (so 7-15).
-# TagComplete does the same: numbers up to 5 are danbooru, 6 and more are e621.
+# The merged file (danbooru AND e621 together) uses the danbooru numbers 0-5 and the e621 numbers + 7 (so 7-15).
+# Numbers up to 5 are danbooru, 6 and more are e621. (TagComplete does the same.)
 # (the merged names are built from the two lists above, so every name stands in only one place)
 MERGED_FIRST_E621 = 6
 MERGED_CATEGORIES = dict(DANBOORU_CATEGORIES)
@@ -68,7 +55,6 @@ for number, name in E621_CATEGORIES.items():
 SEARCH_PAGES = {
     "danbooru": "https://danbooru.donmai.us/wiki_pages/",
     "e621": "https://e621.net/wiki_pages/",
-    "derpibooru": "https://derpibooru.org/search?q=",
 }
 
 # how many aliases the popup shows (some tags have hundreds, the popup would be bigger than the screen)
@@ -89,15 +75,13 @@ PUNCTUATION = ".,;:!?\"'“”‘’"
 # What is loaded. The tag file is read only ONCE (see load_file).
 #   loaded    True as soon as the file is read
 #   off       True if the function is switched off (until the WebUI is restarted)
-#   file      the name of the file in small letters
+#   site      "danbooru", "e621" or "merged" (both together), from the name of the file
 #   tags      tag -> (category number, posts, list of aliases)
 #   aliases   alias -> tag
-#   names     category number -> name of the category
-#   count     how the number in the third column is called: "posts" (tag files) or "uses" (dictionary)
 #   symbols   the tags with a bracket, | < or > that are not the normal "name_(series)" kind,
 #             the longest first, every entry is (tag, [the ways to write it in a prompt])
 #   loading   True as soon as the background thread is started (so it is started only once)
-state = {"loaded": False, "loading": False, "off": False, "file": "", "tags": {}, "aliases": {}, "names": {}, "count": "posts", "symbols": []}
+state = {"loaded": False, "loading": False, "off": False, "site": "", "tags": {}, "aliases": {}, "symbols": []}
 
 # only one thread may start the loading (see load_file)
 load_lock = threading.Lock()
@@ -118,75 +102,37 @@ def normalize(word):
     return "_".join(word.split())    # every row of spaces becomes one _
 
 
-# is this a derpibooru file (the name has "derpibooru" in it, like *derpibooru*.csv)?
-# (the same rule as for danbooru and e621: the name only has to contain the site name)
-# (only then the derpibooru names, the source "derpibooru" and the web search are used,
-#  a file of another site must never get them)
-def is_derpibooru(file_name):
-    return "derpibooru" in file_name.lower()
-
-
-# is this a file with the tags of danbooru AND e621 together?
-# (these files need their own category names and a different way to find the source, see below)
-def is_merged(file_name):
+# which site the file is from, only from its name (the three files have "danbooru", "e621" or both in the name)
+def pick_site(file_name):
     name = file_name.lower()
-    if "danbooru" not in name:
-        return False
-    return "e621" in name
-
-
-# is this the English dictionary (words and how often they are used, no tags)?
-def is_dictionary(file_name):
-    return "englishdictionary" in file_name.lower()
-
-
-# the word for the number in the third column: the dictionary counts "uses", the tag files count "posts"
-# (a word is not a post, so "3,400,031,103 posts" for "that" would be wrong)
-def pick_count_word(file_name):
-    if is_dictionary(file_name):
-        return "uses"
-    return "posts"
-
-
-# which names for the category numbers fit to this file
-# (the merged check comes first, because the name of a merged file also contains "danbooru" and "e621")
-def pick_names(file_name):
-    name = file_name.lower()
-    if is_merged(name):
-        return MERGED_CATEGORIES
+    if "danbooru" in name and "e621" in name:
+        return "merged"
     if "danbooru" in name:
-        return DANBOORU_CATEGORIES
+        return "danbooru"
     if "e621" in name:
+        return "e621"
+    return ""
+
+
+# the names of the category numbers that fit to the file
+def pick_names(site):
+    if site == "merged":
+        return MERGED_CATEGORIES
+    if site == "danbooru":
+        return DANBOORU_CATEGORIES
+    if site == "e621":
         return E621_CATEGORIES
-    if is_derpibooru(name):
-        return DERPIBOORU_CATEGORIES
-    if is_dictionary(name):
-        return DICTIONARY_CATEGORIES
     return {}    # unknown file: the number is shown as it is, a wrong name would be worse than a number
 
 
-# where a tag comes from, only from what the chosen file says:
-#   - a merged file (danbooru AND e621): from the category number (up to 5 danbooru, 6 and more e621)
-#   - another file: from the NAME of the file ("danbooru", "e621" or "derpibooru")
-# (no other file is read for this, the popup must only use the file that is chosen in TagComplete)
+# where a tag comes from: a danbooru or e621 file has only one site, in the merged file it is the category number
+# (up to 5 danbooru, 6 and more e621)
 def find_source(category):
-    file_name = state["file"]
-
-    if is_merged(file_name):
+    if state["site"] == "merged":
         if category >= MERGED_FIRST_E621:
             return "e621"
         return "danbooru"
-
-    for site in ("danbooru", "e621"):
-        if site in file_name:
-            return site
-
-    if is_derpibooru(file_name):
-        return "derpibooru"
-
-    if is_dictionary(file_name):
-        return "english dictionary"
-    return ""    # an unknown file: no source line is better than a guess
+    return state["site"]
 
 
 # ===============================================================
@@ -513,20 +459,7 @@ def find_symbol_tag(text, position):
 # 3. Read the tag file
 # ===============================================================
 
-# the name of the file that TagComplete uses (or None if there is none)
-def get_tag_file_name():
-    name = str(getattr(shared.opts, "tac_tagFile", "") or "")
-    if name == "" or name == "None":
-        return None
-
-    # only the name of the file, never a path: the value comes from a settings file that can be changed,
-    # and a path like "..\..\secret.csv" must not lead out of the tags folder
-    return os.path.basename(name)
-
-
 # one line of the file -> (tag, category number, posts, list of aliases), or None if the line is not a tag
-# "posts" is a number, or - if the third column has a text, like "Quality tag" in extra-quality-tags.csv - this text
-# (so these files can be used too, the text is shown in the popup instead of the number)
 def parse_row(row):
     if len(row) < 3 or row[0] == "":
         return None
@@ -536,12 +469,11 @@ def parse_row(row):
     if not row[1].isdigit():
         return None
 
-    # the third column: a number, or a text
+    # the third column is the number of posts (a line without a number is broken, it is skipped)
     posts = row[2].strip()
-    if posts.isdigit():
-        posts = int(posts)
-    elif posts == "":
+    if not posts.isdigit():
         return None
+    posts = int(posts)
 
     alias_list = []
     if len(row) > 3 and row[3] != "":
@@ -591,30 +523,21 @@ def switch_off(reason):
     print("[Prompt Colors] " + reason + ": the tag popup is off")
 
 
-# Reads the tag file ONCE: the file that is chosen in the TagComplete settings, the first time a word is
-# looked up (the settings are loaded by then). After that the file is never read again, a changed choice
-# or a changed file is used after the WebUI is restarted.
-# The function is switched off if TagComplete is not installed, or if no valid file is chosen at that first time.
-# Returns True if there is a file to search in.
+# Checks the tag file that is chosen in the settings (it is read ONCE, at the first look up, see load_file).
+# After that the file is never read again, a changed choice or file is used after the WebUI is restarted.
+# The function is switched off if the file does not exist.
+# Returns the name of the file, or None if there is no file to search in.
 # (Why only once and why at the first look up? Reading takes about a second, and a user who never hovers
 #  a word should not pay for it at the start of the WebUI. And at the first look up the settings are
 #  surely loaded, which is not sure when this script is started.)
 def find_tag_file():
-    # no TagComplete: there is no tag file to read
-    if not os.path.isdir(TAGS_DIR):
-        switch_off("the extension TagComplete (sd-webui-tagcomplete-neo) was not found")
-        return None
+    # only the name of the file, never a path: the value comes from a settings file that can be changed,
+    # and a path like "..\..\secret.csv" must not lead out of the tags folder
+    file_name = os.path.basename(str(getattr(shared.opts, "prompt_colors_tag_file", "") or ""))
 
-    # TagComplete has "None" or nothing chosen
-    file_name = get_tag_file_name()
-    if file_name is None:
-        switch_off("no TagComplete tag file is chosen")
-        return None
-
-    # the chosen file does not exist (for example it was deleted)
     path = os.path.join(TAGS_DIR, file_name)
-    if not os.path.isfile(path):
-        switch_off("the TagComplete tag file " + file_name + " was not found")
+    if file_name == "" or not os.path.isfile(path):
+        switch_off("the tag file " + path + " was not found")
         return None
 
     return file_name
@@ -626,10 +549,8 @@ def read_everything(file_name):
     tags, aliases = read_tag_file(path)
     state["tags"] = tags
     state["aliases"] = aliases
-    state["names"] = pick_names(file_name)
-    state["count"] = pick_count_word(file_name)
     state["symbols"] = build_symbol_list(tags)
-    state["file"] = file_name.lower()
+    state["site"] = pick_site(file_name)
     state["loaded"] = True    # set last: only now a look up may use the dictionaries
     print(f"[Prompt Colors] tag file loaded: {file_name} ({len(tags)} tags)")
     return True
@@ -649,7 +570,7 @@ def load_file():
     with load_lock:
         if not state["loading"]:
             # the quick checks are done HERE, not in the thread: if there is no file to read
-            # (no TagComplete, "None" chosen, file missing), the answer is "off" at once and the popup
+            # (file missing), the answer is "off" at once and the popup
             # never says "Loading tag list" for a list that will never come
             file_name = find_tag_file()
             if file_name is None:
@@ -700,7 +621,7 @@ def find_word(word):
     return {
         "tag": tag,
         "source": find_source(category),
-        "category": state["names"].get(category, "category " + str(category)),
+        "category": pick_names(state["site"]).get(category, "category " + str(category)),
         "posts": posts,
         "aliases": alias_list[:MAX_ALIASES],
         "matched": word,
@@ -731,11 +652,8 @@ def make_lines(answer):
 
     lines.append(["pc-tip-tag", answer["tag"]])
 
-    # a number is written with separators (6657377 as 6,657,377), which is easier to read, and it is followed by
-    # "posts" or "uses". A text from the file (like "Quality tag") is shown as it is.
-    count = answer["posts"]
-    if isinstance(count, int):
-        count = format(count, ",") + " " + state["count"]
+    # the number is written with separators (6657377 as 6,657,377), which is easier to read
+    count = format(answer["posts"], ",") + " posts"
     lines.append(["pc-tip-info", answer["category"] + "  ·  " + count])
 
     # if the word of the prompt was an alias, say so, otherwise the shown tag looks like a different word
@@ -747,8 +665,7 @@ def make_lines(answer):
     return lines
 
 
-# the web page that searches this tag (for the double click), or "" if the source has no such page
-# (only danbooru, e621 and derpibooru are known here, so the other sources get no link instead of a wrong one)
+# the web page that searches this tag (for the double click), or "" if there is no such page
 # (quote: a tag can have signs like & or # that would break the address, for example "rock_&_roll")
 def make_url(answer):
     page = SEARCH_PAGES.get(answer["source"])
