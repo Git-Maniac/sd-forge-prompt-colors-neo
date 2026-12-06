@@ -358,11 +358,10 @@
 `;
         }
 
-        // the bracket pair at the cursor: a frame.
-        // The frame is an "outline" (it takes no room, so the text does not move).
+        // the bracket pair at the cursor: a background in the chosen color (no frame).
         const pairColor = getPairColor();
         if (pairColor !== "") {
-            css += `.pc-pair { outline: 1px solid ${pairColor}; outline-offset: -1px; border-radius: 2px; }
+            css += `.pc-pair { background: ${pairColor}; border-radius: 2px; }
 `;
         }
 
@@ -781,7 +780,7 @@
             const color = colorOf[start];
 
             // the first character of a block gets the line, and a highlighted bracket gets
-            // its frame, so each of them is a group of its own
+            // its highlight, so each of them is a group of its own
             const isBlockStart = starts.has(start);
             const isMarked = markedSet.has(start);
             const isAlone = isBlockStart || isMarked;

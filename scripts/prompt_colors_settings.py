@@ -55,7 +55,7 @@ COLORS = [
     ("comment", "#  //  /* */   comments color  (default #6a9955)", "#6a9955"),
     ("weight", ":1.2   weight color  (default #da70d6)", "#da70d6"),
     ("wildcard", "__name__   wildcard color  (default #ce9178)", "#ce9178"),
-    ("error", "bracket unbalanced color  (default #ff1212)", "#ff1212"),
+    ("error", "Bracket unbalanced color\n(default #ff1212)", "#ff1212"),
 ]
 
 
@@ -98,11 +98,12 @@ def on_ui_settings():
         shared.OptionInfo("#ff9900", "Chunk block line color  (default #ff9900)", section=section),
     )
 
-    # the bracket pair at the cursor: the color of its background and frame
+    # the bracket pair at the cursor: the color of its background
     # (an empty or invalid color switches the highlight off)
+    # (the label has two lines, so the input box is as high as the one of the neighbor field, see style.css)
     shared.opts.add_option(
         "prompt_colors_pair_highlight_color",
-        shared.OptionInfo("#ffffff", "Bracket pair highlight color  (default #ffffff)", section=section),
+        shared.OptionInfo("#7b818a", "Bracket pair background color\n(default #7b818a)", section=section),
     )
 
     # how often the prompt fields are checked for text that a program changed

@@ -74,6 +74,13 @@ textarea.pc-field::-webkit-scrollbar-thumb {
     order: 1;
 }
 
+/* the labels of the pair field and the unbalanced field have two lines (a line break is in the text, see prompt_colors_settings.py).
+   Without this rule the browser would show the line break as a space. */
+#setting_prompt_colors_pair_highlight_color [data-testid="block-info"],
+#setting_prompt_colors_error [data-testid="block-info"] {
+    white-space: pre-line;
+}
+
 /* the last rows (behind all colors), from left to right:
    first:  the chunk line color field starts a new row (first column), then the chunk size field
    second: the popup delay field starts a new row (first column), the tag file dropdown is right of it

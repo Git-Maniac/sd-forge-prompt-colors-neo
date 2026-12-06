@@ -33,15 +33,15 @@ All colors are set in **Settings -> Extensions -> Prompt Colors**. Every color f
 | Weights, a colon with a number | `:1.2` | weight color | `#da70d6` |
 | Comments until the end of the line, or over several lines | `# ...` `// ...` `/* ... */` | comments color | `#6a9955` |
 | Wildcards, from the first `__` to the next `__` | `__name__` | wildcard color | `#ce9178` |
-| Errors (see below) | | bracket unbalanced color | `#ff1212` |
+| Errors (see below) | | Bracket unbalanced color | `#ff1212` |
 | Start of a block of 75 tokens | a line over the text | Chunk block line color | `#ff9900` |
-| Bracket pair at the cursor | a frame | Bracket pair highlight color | `#ffffff` |
+| Bracket pair at the cursor | a background | Bracket pair background color | `#7b818a` |
 
 A backslash in front of a character (for example `\(`) means normal text, it is not colored.
 
-### Errors (bracket unbalanced color)
+### Errors (Bracket unbalanced color)
 
-The "bracket unbalanced color" is used for several mistakes:
+The "Bracket unbalanced color" is used for several mistakes:
 
 - a bracket that has no partner (an opening bracket without a closing one, or the other way round, or a wrong type like `(a]`)
 - a pipe `|` outside of curly brackets
@@ -53,7 +53,7 @@ The "bracket unbalanced color" is used for several mistakes:
 
 ### Bracket pair highlight
 
-When the cursor is directly before or after a bracket `{}` `[]` `()` `<>`, this bracket and its partner get a frame. Nested brackets work: the pair of the bracket next to the cursor is shown. Brackets without a partner are not highlighted. Set the color in "Bracket pair highlight color" (empty or invalid = off).
+When the cursor is directly before or after a bracket `{}` `[]` `()` `<>`, this bracket and its partner get a background. Nested brackets work: the pair of the bracket next to the cursor is shown. Brackets without a partner are not highlighted. Set the color in "Bracket pair background color" (empty or invalid = off).
 
 ### Blocks of 75 tokens
 
