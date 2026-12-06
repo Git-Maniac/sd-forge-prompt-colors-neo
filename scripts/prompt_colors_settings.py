@@ -39,7 +39,7 @@ def pick_default_file(files):
         return files[0]
     return ""
 
-KEYWORDS = "BREAK, AND, ADDCOMM, ADDBASE, ADDCOL, ADDROW, score_9, score_8_up, score_7_up, score_6, score_5, score_4"
+KEYWORDS = "BREAK, AND, ADDCOMM, ADDBASE, ADDCOL, ADDROW, score_9, score_8_up, score_7_up, score_6, score_5, score_4, rating_explicit,"
 
 # (the layout of the settings page, for example which field starts a new row, is in style.css.
 #  The order of this list is the order of the fields on the page, so a field is moved by moving its line.)
