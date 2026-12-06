@@ -82,7 +82,7 @@ How it works:
 - While the suggestion list of TagComplete is open, the popup is not shown (so it does not cover the list).
 - Short words can match an alias by chance (for example `is` is an alias of `rock` in the tag files), the popup then says that the word is an alias.
 - The **source** comes from the name of the file (`danbooru` or `e621`). In the merged file it comes from the category number (up to 5 is danbooru, 6 and more is e621, the same as the TagComplete extension does it). The category names fit to the numbers of the file (the merged file uses the danbooru numbers 0-5 and the e621 numbers + 7).
-- **Double click** on a tag word opens the page of the tag in a new tab. The site is the source of the tag: the wiki page on `danbooru` (`https://danbooru.donmai.us/wiki_pages/<tag>`) or `e621` (`https://e621.net/wiki_pages/<tag>`). The tag is written like in the tag file (`long_hair`). While the tag file is still loading there is no page yet.
+- **Middle click** on a tag word opens the page of the tag in a new tab. The site is the source of the tag: the wiki page on `danbooru` (`https://danbooru.donmai.us/wiki_pages/<tag>`) or `e621` (`https://e621.net/wiki_pages/<tag>`). The tag is written like in the tag file (`long_hair`). While the tag file is still loading there is no page yet.
 - The search is done by the server (`scripts/prompt_colors_tags.py`, API `POST /prompt_colors/tag`). The browser only sends the text and the position of the mouse and shows the lines it gets back.
 
 The setting is in **Settings -> Extensions -> Prompt Colors**:

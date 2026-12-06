@@ -1510,10 +1510,10 @@
         hideTip();
     }
 
-    // double click on a word: open the search page of the tag (danbooru or e621) in a new tab
+    // middle click on a word: open the search page of the tag (danbooru or e621) in a new tab
     // (the server knows the tag and the site, it sends the ready address in answer.url,
     //  it is empty for other sources, and then nothing happens)
-    async function onDoubleClick(field, event) {
+    async function onMiddleClick(field, event) {
         if (tipOff) {
             return;    // the server has no tag file
         }
@@ -1531,8 +1531,20 @@
 
     // adds the hover events to one prompt field
     function attachHover(field) {
-        field.textarea.addEventListener("dblclick", function (event) {
-            onDoubleClick(field, event);
+        // middle click opens the page ("auxclick" is the click of the non-main buttons, button 1 = middle)
+        field.textarea.addEventListener("auxclick", function (event) {
+            if (event.button !== 1) {
+                return;
+            }
+            event.preventDefault();
+            onMiddleClick(field, event);
+        });
+
+        // no autoscroll circle of the browser on a middle click
+        field.textarea.addEventListener("mousedown", function (event) {
+            if (event.button === 1) {
+                event.preventDefault();
+            }
         });
 
         field.hoverX = 0;
