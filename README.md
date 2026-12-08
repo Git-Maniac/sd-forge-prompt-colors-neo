@@ -16,6 +16,16 @@ It supports:
   
   sd-webui-tagcomplete-neo from eduardoabreu81: <https://github.com/eduardoabreu81/sd-webui-tagcomplete-neo>
 
+## Install
+
+Go to the `extensions` folder of the WebUI and run:
+
+```
+git clone https://github.com/Git-Maniac/sd-forge-prompt-colors-neo.git
+```
+
+Then restart the WebUI.
+
 ## Colors and functions
 
 All colors are set in **Settings -> Extensions -> Prompt Colors**. Every color field is painted with the color that is written in it. An empty or invalid color switches that color (or function) off. The default colors are the ones of the Visual Studio Code theme "Dark+".
