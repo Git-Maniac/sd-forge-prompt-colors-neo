@@ -1,23 +1,11 @@
-/* Prompt fields: the scrollbar on the right is always visible, even when the text is short.
+/* Prompt fields (all prompt layouts): a thin scrollbar on the right, like the one of the layout "Scrollable" in
+   WebUI (scrollbar-width: thin). It is only visible when the text needs it (overflow-y: auto).
+   Gradio gives the field the class "scroll-hide" (scrollbar-width: none), this brings the scrollbar back.
    (The colored backdrop uses clientWidth, so it automatically leaves room for the scrollbar.) */
 textarea.pc-field {
-    overflow-y: scroll !important;
-
-    /* Gradio gives the field the class "scroll-hide" (scrollbar-width: none), this brings the scrollbar back */
-    scrollbar-width: auto !important;
+    overflow-y: auto !important;
+    scrollbar-width: thin !important;
     -ms-overflow-style: auto !important;
-}
-
-/* a slim scrollbar in the style of the page */
-textarea.pc-field::-webkit-scrollbar {
-    width: 10px;
-}
-textarea.pc-field::-webkit-scrollbar-track {
-    background: transparent;
-}
-textarea.pc-field::-webkit-scrollbar-thumb {
-    background: var(--neutral-500, #888);
-    border-radius: 5px;
 }
 
 /* Layout of the settings page "Prompt Colors": several narrow fields side by side */
