@@ -26,6 +26,13 @@ git clone https://github.com/Git-Maniac/sd-forge-prompt-colors-neo.git
 
 Then restart the WebUI.
 
+## Other extensions (optional)
+
+The extension works alone. These parts need other extensions or files of the WebUI:
+
+- Wildcards (`__name__`) come from [sd-dynamic-prompts-neo](https://github.com/abzaloff/sd-dynamic-prompts). Without it there are no wildcards to color (the settings page shows a hint about this).
+- The lines for the 75-token blocks use the tokenizer in the folder `backend/huggingface/runwayml/stable-diffusion-v1-5/tokenizer` of the WebUI (only if no model is loaded yet).
+
 ## Colors and functions
 
 All colors are set in **Settings -> Extensions -> Prompt Colors**. Every color field is painted with the color that is written in it. An empty or invalid color switches that color (or function) off. The default colors are the ones of the Visual Studio Code theme "Dark+".
